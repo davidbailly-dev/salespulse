@@ -118,15 +118,15 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
   tranche au premier repository : la règle d'imports interdit à `infrastructure/` d'importer
   `server/`.
 
-## Phase A — Outillage local et dépendances ⬜ (relecture légère)
+## Phase A — Outillage local et dépendances ✅ (relecture légère)
 
-- [ ] Vérifier dans la documentation de Neon que PostgreSQL 18 est stable en région Frankfurt ;
+- [x] Vérifier dans la documentation de Neon que PostgreSQL 18 est stable en région Frankfurt ;
   noter le résultat au Journal et, s'il change D2, une nouvelle décision.
-- [ ] `compose.yaml` (racine) : service PostgreSQL 18, utilisateur, mot de passe et base
+- [x] `compose.yaml` (racine) : service PostgreSQL 18, utilisateur, mot de passe et base
   `salespulse`, port publié sur `127.0.0.1` seulement, volume nommé, health check.
-- [ ] `package.json` racine : scripts `db:up` (`docker compose up -d --wait`) et `db:down`.
-- [ ] `.env.example` : `DATABASE_URL` de la base Docker (D6).
-- [ ] `apps/api/package.json` : dépendances `pg` et `kysely`, `@types/pg` en développement
+- [x] `package.json` racine : scripts `db:up` (`docker compose up -d --wait`) et `db:down`.
+- [x] `.env.example` : `DATABASE_URL` de la base Docker (D6).
+- [x] `apps/api/package.json` : dépendances `pg` et `kysely`, `@types/pg` en développement
   (D3) ; `dev:server` charge `.env` s'il existe (D6).
 
 ## Phase B — Connexion et base de test ⬜ (relecture critique)
@@ -179,6 +179,17 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 ## Journal
 
 - 2026-11-30 : plan validé.
+- 2026-11-30 : PostgreSQL 18 est stable chez Neon depuis le 2026-05-01 (changelog « Postgres 18
+  GA ») et c'est la version par défaut des nouveaux projets ; aucune restriction de région
+  (Frankfurt, `aws-eu-central-1`, compris) ni de plan n'est documentée, l'offre gratuite n'étant
+  pas citée explicitement : à confirmer à la création du projet (jalon « Déploiement du socle »),
+  la version majeure ne changeant ensuite que par un nouveau projet. D2 tient : PostgreSQL 18.
+- 2026-11-30 : depuis PostgreSQL 18, l'image Docker officielle range ses données sous
+  `/var/lib/postgresql/18/docker` ; le volume de `compose.yaml` se monte donc sur
+  `/var/lib/postgresql`, et non plus sur `/var/lib/postgresql/data` comme avant la 18.
+- 2026-11-30 : `tsx watch` transmet `--env-file-if-exists` à Node, qui charge `.env` sans
+  dépendance de plus (`dotenv` inutile) ; une variable déjà présente dans l'environnement
+  l'emporte sur le fichier.
 
 ## Workflow Git
 
