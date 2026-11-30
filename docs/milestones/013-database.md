@@ -131,7 +131,7 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 
 ## Phase B — Connexion et base de test ⬜ (relecture critique)
 
-- [ ] `apps/api/src/server/config.ts` : `DATABASE_URL` obligatoire, schéma `postgres://` ou
+- [x] `apps/api/src/server/config.ts` : `DATABASE_URL` obligatoire, schéma `postgres://` ou
   `postgresql://`, nommée sans sa valeur dans l'erreur (D6).
 - [ ] `apps/api/src/testing/database.ts` : `createTestDatabase()` crée une base au nom unique
   sur le serveur de `TEST_DATABASE_URL` et rend son URL et sa suppression ; serveur injoignable :
@@ -190,12 +190,21 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 - 2026-11-30 : `tsx watch` transmet `--env-file-if-exists` à Node, qui charge `.env` sans
   dépendance de plus (`dotenv` inutile) ; une variable déjà présente dans l'environnement
   l'emporte sur le fichier.
+- 2026-11-30 : la phase B se découpe en deux commits au lieu d'un, pour garder des lots courts
+  en relecture critique. `DATABASE_URL` devenant obligatoire, l'étape de démarrage du CI la
+  reçoit dès ce premier commit (vers une base encore absente, inutilisée avant la phase D), sans
+  quoi le serveur ne démarrerait plus. `start:server` ne charge pas `.env` (D6 ne vise que
+  `dev:server`) : à trancher pour la vérification à la main de la phase D.
+- 2026-11-30 : `z.url` retire les espaces autour de l'URL avant de l'accepter, là où `PORT`
+  refuse `" 3000"` ; écart laissé tel quel, la valeur gardée étant propre.
 
 ## Workflow Git
 
 - `docs:` pour ce plan (fichier du jalon, index de la roadmap) ;
 - `chore:` pour Docker, les scripts et les dépendances (phase A) ;
-- `feat:` pour la configuration et la connexion, avec la base de test (phase B) ;
+- `feat:` pour `DATABASE_URL` obligatoire dans la configuration, avec sa valeur dans l'étape de
+  démarrage du CI (phase B) ;
+- `feat:` pour la connexion et la base de test (phase B) ;
 - `feat:` pour l'exécution des migrations et la table `organizations` (phase C) ;
 - `feat:` pour les migrations au démarrage du serveur (phase D) ;
 - `ci:` pour le service PostgreSQL du CI (phase D) ;

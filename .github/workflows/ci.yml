@@ -39,7 +39,11 @@ jobs:
 
             # Serveur unique (jalon 011, D10) : il démarre sur le build, /health renvoie la version
             # du package.json racine, et SIGTERM l'arrête proprement (D9).
+            # DATABASE_URL est exigée par la configuration (jalon 013, D6) ; la base de service du CI
+            # arrive avec les migrations au démarrage (jalon 013, phase D).
             - name: Démarrage du serveur
+              env:
+                  DATABASE_URL: postgres://salespulse:salespulse@127.0.0.1:5432/salespulse
               run: |
                   npm run start:server > server.log 2>&1 &
                   server=$!
