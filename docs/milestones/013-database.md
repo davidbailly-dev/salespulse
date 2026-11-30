@@ -1,0 +1,217 @@
+# Jalon 013 — Base de données 🔄
+
+Branche : `feature/database` (depuis `develop`). Livré dans : —
+
+## Objectif
+
+`apps/api` se connecte à une PostgreSQL (Docker en local, service du CI), applique ses
+migrations versionnées au démarrage du serveur, et ses tests tournent contre une vraie base
+jetable. La première table, `organizations`, prouve toute la chaîne. Render continue de lancer
+Next.js seul jusqu'au jalon « Déploiement du socle ».
+
+## Contexte
+
+- Le jalon 007 a choisi PostgreSQL : Neon en production (région Frankfurt), Docker en local
+  (P1), migrations appliquées au démarrage faute de commande de pré-déploiement en offre gratuite
+  (jalon 007, D22), tests d'intégration sur une base jetable (jalon 007, D23 et D24).
+- Le jalon 010 a fixé le modèle (`docs/domain-model.md`) et laissé à ce jalon la version des
+  UUID (jalon 010, D23), la sécurité au niveau des lignes en option (jalon 010, D28) et la base
+  jetable des tests des adapters de lecture (jalon 010, D42).
+- Le jalon 011 a livré le serveur unique (`createApp`, `main.ts`, arrêt propre) et prévu que la
+  vérification de la base rejoigne `/health` avec elle (jalon 011, D7).
+- Aucun aggregate n'est encore codé : le domaine n'a que des value objects. Les premiers
+  repositories arrivent avec l'authentification (organisations) et la synchronisation (ventes,
+  boutiques).
+
+## Décisions
+
+- **D1 (2026-11-27) — Périmètre : le socle et la table `organizations`** : ce jalon pose la
+  connexion, les migrations, les tests contre une base et le CI, avec une seule table,
+  `organizations`, racine de toutes les autres (P11) et première dont l'authentification aura
+  besoin. Les tables de Boutiques et de Ventes, avec l'index sur (organisation, jour local)
+  (jalon 010, D42), naissent au jalon « Synchronisation » avec les aggregates et les
+  repositories qui les écrivent.
+  - Raisons : une table naît avec le code qui l'écrit et la teste ; une fois déployé, un schéma
+    ne se corrige plus que par migration rétrocompatible, et des tables jamais lues seraient
+    figées avant d'avoir servi ; la pull request reste sous le seuil de 800 lignes.
+  - Alternative écartée : toutes les tables du modèle dès maintenant, comme le prévoyait
+    l'index de la roadmap, sans code pour les écrire ni les lire.
+- **D2 (2026-11-27) — PostgreSQL 18** : même version majeure en local, dans le CI et chez Neon,
+  si Neon la propose en version stable en région Frankfurt (vérifié en phase A), sinon 17.
+- **D3 (2026-11-27) — `pg` et Kysely** : pilote `pg` (node-postgres) et constructeur de requêtes
+  Kysely, sans ORM.
+  - Raisons : les requêtes d'agrégat restent du SQL lisible (`SUM`, `GROUP BY`), typé par
+    TypeScript, si bien qu'une colonne renommée casse la compilation ; les repositories
+    traduisent eux-mêmes entre lignes et aggregates, le domaine restant pur ; Kysely fournit un
+    exécuteur de migrations avec verrou.
+  - Alternatives écartées : SQL brut avec `pg`, dont les types de lignes s'écrivent et se
+    vérifient à la main ; Drizzle, qui génère les migrations par différence de schéma, moins
+    maîtrisable pour des migrations rétrocompatibles ; Prisma, client généré, langage de schéma
+    propre et moteur à part, plus lourd et orienté entities chargées ; `postgres` (porsager),
+    moins répandu et sans constructeur typé.
+- **D4 (2026-11-27) — Migrations Kysely, vers l'avant seulement** : une migration par fichier
+  TypeScript numéroté (`0001-organizations.ts`) dans `apps/api/src/migrations/`, déclarée dans
+  une liste explicite (`migrations/index.ts`), sans lecture du dossier. Chaque migration reçoit
+  un `Kysely<any>`, pour rester figée quels que soient les types courants. Pas de migration
+  `down` : un retour en arrière passe par le rollback de Render, l'ancienne version tournant
+  sur le nouveau schéma (migrations *expand / contract*, convention reportée dans
+  `.claude/rules/api.md`).
+  - Raisons : la liste explicite est vérifiée par le compilateur et ne dépend ni du dossier ni
+    du chargeur ; une migration `down` ne serait jamais exercée en production.
+  - Le verrou du Migrator empêche deux instances qui démarrent ensemble d'appliquer deux fois
+    la même migration.
+- **D5 (2026-11-27) — Migrations au démarrage du serveur** : `main.ts` applique les migrations
+  en attente avant d'écouter le port ; un échec donne une ligne `fatal` qui nomme la migration,
+  et le code de sortie 1. En place dès ce jalon, en local et dans le CI ; Render en profitera au
+  jalon « Déploiement du socle ».
+- **D6 (2026-11-27) — `DATABASE_URL` obligatoire, sans valeur par défaut** : `loadConfig` exige
+  une URL `postgres://` ou `postgresql://`, et son message d'erreur ne la recopie jamais (elle
+  porte le mot de passe, P16). En local, `dev:server` charge un fichier `.env` (déjà ignoré par
+  Git), copié depuis un `.env.example` versionné qui pointe sur la base Docker.
+  - Raison : une valeur par défaut doit être la plus sûre (jalon 011, D13) ; une URL par défaut
+    connecterait une production mal configurée à une base inattendue.
+- **D7 (2026-11-27) — Conversion des types à la lecture** : `date` est lu en chaîne `AAAA-MM-JJ`,
+  jamais en `Date` ; `timestamptz` en `Date` UTC ; `int8` en `number`, refusé hors des entiers
+  sûrs (jalon 010, D33).
+  - Raison : par défaut, `pg` construit une `Date` à minuit dans le fuseau du processus pour une
+    colonne `date`, ce qui décale le jour local selon la machine (jalon 010, D34), et lit `int8`
+    en chaîne.
+- **D8 (2026-11-27) — Tests contre une base jetable, jamais sautés** : le `globalSetup` de
+  Vitest crée une base au nom unique sur le serveur de `TEST_DATABASE_URL` (par défaut, la base
+  Docker locale), y applique les migrations et la supprime à la fin. Chaque test qui écrit le
+  fait dans une transaction annulée ; les tests des migrations créent leurs propres bases. Ces
+  tests font partie de `npm test` : sans serveur joignable, la suite échoue avec un message qui
+  dit de lancer `npm run db:up`.
+  - Raison : un test sauté en silence passe pour vert, dans le CI comme en local (P21).
+  - Coût accepté : `npm test` à la racine demande Docker ; `npm test -w @salespulse/web` reste
+    sans base.
+- **D9 (2026-11-27) — `/health` ne touche pas la base** : il reste une sonde du processus. La
+  base est vérifiée au démarrage, par les migrations (D5), et ses pannes remontent par les
+  erreurs des requêtes (puis Sentry, jalon « Ouverture aux testeurs »). Remplace ce que
+  prévoyait le jalon 011, D7.
+  - Raisons : le health check de Render appelle `/health` toutes les quelques secondes, ce qui
+    empêcherait la mise en veille de Neon et consommerait le quota de calcul de l'offre
+    gratuite ; une base injoignable ferait couper tout le trafic et redémarrer l'instance, sans
+    rien réparer.
+- **D10 (2026-11-27) — UUID v7** : les identifiants internes sont des UUID v7, ordonnés dans le
+  temps, pour des insertions groupées en fin d'index (jalon 010, D23). Colonne `uuid` sans
+  valeur par défaut : l'identifiant vient de l'application. Le port de génération et son
+  adapter arrivent avec le premier aggregate (jalon « Authentification »).
+- **D11 (2026-11-27) — Sécurité au niveau des lignes reportée** : l'isolation (P11) repose sur
+  les repositories, qui exigent l'organisation à chaque requête, et sur un test d'isolation par
+  repository (convention reportée dans `.claude/rules/api.md`). La sécurité au niveau des lignes
+  (jalon 010, D28) se réexamine au jalon « Authentification ».
+  - Raisons : sans repository ni contexte de requête, il n'y a rien à protéger ni de quoi poser
+    l'organisation courante ; la synchronisation et le back-office traversent les
+    organisations, ce qui demande un rôle de contournement à concevoir ; les rôles de Neon sont
+    à vérifier.
+- **D12 (2026-11-27) — Conventions du schéma** : tables au pluriel et colonnes en `snake_case`,
+  en anglais comme le code (`organizations`, `organization_id`) ; clé primaire `id uuid` ;
+  `organization_id` non nul et clé étrangère sur chaque table d'une organisation (jalon 010,
+  D28) ; instants en `timestamptz`, jours locaux en `date`, montants en `bigint` d'unités
+  mineures avec une colonne de devise `char(3)`, références externes en `text`. Reportées dans
+  `.claude/rules/api.md`.
+- **D13 (2026-11-27) — Emplacement du code** : connexion dans `apps/api/src/server/database.ts`,
+  exécution des migrations dans `server/migrations.ts`, migrations dans `src/migrations/`, hors
+  de tout bounded context : l'historique du schéma est unique et ses clés étrangères traversent
+  les contextes. La façon dont un repository reçoit la connexion et ses types de tables se
+  tranche au premier repository : la règle d'imports interdit à `infrastructure/` d'importer
+  `server/`.
+
+## Phase A — Outillage local et dépendances ⬜ (relecture légère)
+
+- [ ] Vérifier dans la documentation de Neon que PostgreSQL 18 est stable en région Frankfurt ;
+  noter le résultat au Journal et, s'il change D2, une nouvelle décision.
+- [ ] `compose.yaml` (racine) : service PostgreSQL 18, utilisateur, mot de passe et base
+  `salespulse`, port publié sur `127.0.0.1` seulement, volume nommé, health check.
+- [ ] `package.json` racine : scripts `db:up` (`docker compose up -d --wait`) et `db:down`.
+- [ ] `.env.example` : `DATABASE_URL` de la base Docker (D6).
+- [ ] `apps/api/package.json` : dépendances `pg` et `kysely`, `@types/pg` en développement
+  (D3) ; `dev:server` charge `.env` s'il existe (D6).
+
+## Phase B — Connexion et base de test ⬜ (relecture critique)
+
+- [ ] `apps/api/src/server/config.ts` : `DATABASE_URL` obligatoire, schéma `postgres://` ou
+  `postgresql://`, nommée sans sa valeur dans l'erreur (D6).
+- [ ] `apps/api/src/testing/database.ts` : `createTestDatabase()` crée une base au nom unique
+  sur le serveur de `TEST_DATABASE_URL` et rend son URL et sa suppression ; serveur injoignable :
+  erreur qui dit de lancer `npm run db:up` (D8).
+- [ ] `apps/api/vitest.globalSetup.ts` et `vitest.config.mts` : base de la suite créée et migrée
+  avant les tests, supprimée après (D8).
+- [ ] `apps/api/src/server/database.ts` : `createDatabase(url)` rend une instance Kysely sur un
+  pool `pg` et sa fermeture ; `date` en chaîne, `timestamptz` en `Date` UTC, `int8` en `number`,
+  refusé hors des entiers sûrs (D7).
+
+## Phase C — Migrations ⬜ (relecture critique)
+
+- [ ] `apps/api/src/server/migrations.ts` : `migrateToLatest(db, migrations)` applique dans
+  l'ordre les migrations en attente, ne refait rien au second appel, s'arrête à la première qui
+  échoue en levant une erreur qui la nomme (sans appliquer les suivantes), et n'applique qu'une
+  fois quand deux appels sont concurrents (D4).
+- [ ] `apps/api/src/migrations/0001-organizations.ts` et `migrations/index.ts` : table
+  `organizations` (`id uuid` clé primaire, `name text` non vide, `timezone text`,
+  `created_at timestamptz`), selon D12 ; appliquée sur une base vierge par les tests.
+
+## Phase D — Serveur et intégration continue ⬜ (relecture standard)
+
+- [ ] `apps/api/src/main.ts` : base créée depuis la configuration, migrations appliquées avant
+  l'écoute, échec en `fatal` et code 1 (D5) ; pool fermé à l'arrêt propre, après le serveur.
+- [ ] `.github/workflows/ci.yml` : service PostgreSQL 18, `TEST_DATABASE_URL` pour `npm test`,
+  `DATABASE_URL` pour l'étape de démarrage ; le job garde son nom `checks`.
+- [ ] Vérification à la main, notée au Journal : `npm run db:up`, puis `npm run dev:server` et
+  `npm run start:server` (après le build) appliquent la migration au premier démarrage et
+  aucune au second ; `DATABASE_URL` absente ou base arrêtée : `fatal` et code 1, sans URL dans
+  le journal ; `SIGTERM` arrête le serveur et ferme le pool.
+
+## Phase E — Documentation ⬜ (relecture légère)
+
+- [ ] `.claude/rules/api.md` : base et migrations (D4, D5, D12, D13), migrations *expand /
+  contract*, tests contre la base (D8), test d'isolation par repository (D11).
+- [ ] `.claude/rules/ci.md` : service PostgreSQL du CI.
+- [ ] `CLAUDE.md` : commandes `db:up` et `db:down`, `.env` pour `dev:server`, Docker requis par
+  `npm test` à la racine.
+- [ ] `docs/stack.md` : PostgreSQL passe de « prévu » à « en place, pas encore déployé » ; entrée
+  Kysely (D3).
+- [ ] `docs/domain-model.md` : UUID v7 (D10), conventions du schéma (D12), emplacement des
+  migrations (D13).
+- [ ] README : relu contre la branche ; badge PostgreSQL si `docs/stack.md` le demande.
+
+## Journal
+
+- 2026-11-30 : plan validé.
+
+## Workflow Git
+
+- `docs:` pour ce plan (fichier du jalon, index de la roadmap) ;
+- `chore:` pour Docker, les scripts et les dépendances (phase A) ;
+- `feat:` pour la configuration et la connexion, avec la base de test (phase B) ;
+- `feat:` pour l'exécution des migrations et la table `organizations` (phase C) ;
+- `feat:` pour les migrations au démarrage du serveur (phase D) ;
+- `ci:` pour le service PostgreSQL du CI (phase D) ;
+- `docs:` pour la documentation durable (phase E) ;
+- `docs:` pour clore le jalon.
+
+Points d'arrêt : à chaque commit des phases B et C (relecture critique : test rouge, puis diff),
+en fin de phase D (relecture standard). Merge par pull request une fois `checks` au vert, après
+`/code-review` et `/security-audit` (zone critique). Aucun changement visible pour
+l'utilisateur, Render lançant toujours Next.js seul : pas de release pour ce jalon.
+
+Taille estimée, commentaires compris : environ 280 lignes de code de production (dont 30 de CI
+et de Docker) et 420 lignes de tests et de helpers, soit 700 lignes, proche du seuil de 800. Un
+dépassement se signale avant la phase où il apparaît.
+
+## Critères d'acceptation
+
+- `npm test`, `npm run lint`, `npm run typecheck` et `npm run build` sans erreur en local, base
+  Docker lancée.
+- `npm test` sans serveur PostgreSQL joignable échoue, avec un message qui dit de lancer
+  `npm run db:up`.
+- `npm run start:server` après le build : la migration s'applique au premier démarrage, aucune
+  au second ; le dashboard s'affiche et `/health` renvoie la version.
+- Sans `DATABASE_URL`, ou base arrêtée : le serveur ne démarre pas (code 1), et le journal ne
+  contient pas l'URL.
+- `checks` au vert sur la pull request, tests contre la base et étape de démarrage comprises.
+
+## Bilan
+
+<Rempli à la clôture.>
