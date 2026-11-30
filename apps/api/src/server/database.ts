@@ -1,0 +1,56 @@
+import { Kysely, PostgresDialect } from 'kysely';
+import pg from 'pg';
+import type { Logger } from 'pino';
+
+// Connexion à PostgreSQL (jalon 013, D3 et D13) : une instance Kysely sur un pool pg. Sa méthode
+// destroy() ferme le pool, à l'arrêt du serveur.
+
+const { DATE, INT8 } = pg.types.builtins;
+
+// Lecture d'un int8 (bigint, count(*)) : pg le rend en chaîne par défaut. Converti en number,
+// refusé hors des entiers sûrs plutôt qu'arrondi en silence (jalon 010, D33).
+function parseSafeInteger(text: string): number {
+    const value = Number(text);
+    if (!Number.isSafeInteger(value)) {
+        throw new RangeError(`Valeur int8 hors des entiers sûrs de JavaScript : ${text}`);
+    }
+    return value;
+}
+
+// Conversions à la lecture (jalon 013, D7), propres à ce pool : les parseurs globaux de pg,
+// partagés par tout le processus, restent intacts.
+// - date : chaîne AAAA-MM-JJ telle que PostgreSQL l'envoie ; par défaut, pg construit une Date à
+//   minuit dans le fuseau du processus, ce qui décale le jour local selon la machine (jalon 010,
+//   D34) ;
+// - timestamptz : la conversion par défaut de pg, une Date du même instant ;
+// - int8 : number, refusé hors des entiers sûrs.
+const types: pg.CustomTypesConfig = {
+    getTypeParser: (oid: number, format?: 'text' | 'binary') => {
+        if (oid === DATE) {
+            return (text: string) => text;
+        }
+        if (oid === INT8) {
+            return parseSafeInteger;
+        }
+        return pg.types.getTypeParser(oid, format);
+    },
+};
+
+export function createDatabase<DB>(url: string, logger: Logger): Kysely<DB> {
+    const pool = new pg.Pool({ connectionString: url, types });
+
+    // Connexion inactive coupée (redémarrage de la base, réseau, fin de connexion côté Neon) : le
+    // pool la retire et en ouvrira une autre à la requête suivante. Sans écouteur, cet événement
+    // `error` arrêterait le processus. Seuls le code et le message de PostgreSQL sont journalisés,
+    // jamais l'erreur entière : pg-pool y attache le client (`error.client`), dont le sérialiseur
+    // de pino recopierait l'hôte, l'utilisateur, la base et toute la configuration. pg garde le
+    // mot de passe non énumérable, mais une ligne de journal n'a pas à dépendre de ce détail.
+    pool.on('error', (error: Error & { code?: string }) => {
+        logger.error(
+            { code: error.code, reason: error.message },
+            'Connexion inactive à PostgreSQL perdue',
+        );
+    });
+
+    return new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
+}

@@ -165,9 +165,10 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
   `postgresql://`, nommée sans sa valeur dans l'erreur (D6).
 - [x] `compose.yaml` et son script SQL d'initialisation : base `salespulse_test` créée avec le
   volume (D14) ; volume existant : l'utilisateur le recrée (`docker compose down -v`).
-- [ ] `apps/api/src/server/database.ts` : `createDatabase(url)` rend une instance Kysely sur un
+- [x] `apps/api/src/server/database.ts` : `createDatabase(url)` rend une instance Kysely sur un
   pool `pg` et sa fermeture ; `date` en chaîne, `timestamptz` en `Date` UTC, `int8` en `number`,
-  refusé hors des entiers sûrs (D7).
+  refusé hors des entiers sûrs (D7) ; reçoit aussi le logger : une connexion inactive perdue est
+  journalisée (code et message de PostgreSQL seulement) sans arrêter le processus.
 - [ ] `apps/api/src/testing/database.ts` : `createTestSchema()` crée un schéma au nom unique
   dans la base de `TEST_DATABASE_URL` (par défaut `salespulse_test`) et rend l'URL qui y mène et
   sa suppression ; serveur injoignable : erreur qui dit de lancer `npm run db:up` (D8, D14).
@@ -235,6 +236,18 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
   monté depuis le répertoire personnel : le montage des scripts d'initialisation prend l'option
   `z`, ignorée hors SELinux. Volume recréé par l'utilisateur : script exécuté, `salespulse_test`
   appartient à `salespulse`, qui peut y créer un schéma.
+- 2026-11-30 : ni pg-pool ni Kysely n'écoutent l'événement `error` du pool, émis quand une
+  connexion inactive est coupée (redémarrage de la base, réseau, Neon) ; sans écouteur, il
+  arrête le processus. `createDatabase` reçoit le logger et l'écoute ; test par
+  `pg_terminate_backend`. Le SQL brut n'y changerait rien, le pool étant celui de `pg`.
+- 2026-11-30 : pg-pool attache le client à l'erreur (`error.client`) ; pino recopierait l'hôte,
+  l'utilisateur, la base et la configuration (le mot de passe est non énumérable, donc absent du
+  JSON, contrairement à ce que laissait croire l'affichage de Vitest) : seuls le code et le
+  message de PostgreSQL sont journalisés. À garder en tête pour le gestionnaire d'erreurs
+  d'Express et Sentry, qui journaliseront des erreurs de pg.
+- 2026-11-30 : reportés en phase D, avec `main.ts` : délai de connexion
+  (`connectionTimeoutMillis`, attente sans fin par défaut). Hors périmètre tant qu'aucune colonne
+  n'en a besoin : tableaux de `date` et d'`int8`, laissés aux conversions par défaut de pg.
 
 ## Workflow Git
 
@@ -243,7 +256,8 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 - `feat:` pour `DATABASE_URL` obligatoire dans la configuration, avec sa valeur dans l'étape de
   démarrage du CI (phase B) ;
 - `chore:` pour la base `salespulse_test` déclarée dans `compose.yaml` (phase B) ;
-- `feat:` pour la connexion et la base de test (phase B) ;
+- `feat:` pour la connexion à PostgreSQL et ses conversions de types (phase B) ;
+- `feat:` pour le schéma jetable des tests et le `globalSetup` (phase B) ;
 - `feat:` pour l'exécution des migrations et la table `organizations` (phase C) ;
 - `feat:` pour les migrations au démarrage du serveur (phase D) ;
 - `ci:` pour le service PostgreSQL du CI (phase D) ;
