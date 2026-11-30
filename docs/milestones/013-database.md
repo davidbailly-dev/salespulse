@@ -163,7 +163,7 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 
 - [x] `apps/api/src/server/config.ts` : `DATABASE_URL` obligatoire, schéma `postgres://` ou
   `postgresql://`, nommée sans sa valeur dans l'erreur (D6).
-- [ ] `compose.yaml` et son script SQL d'initialisation : base `salespulse_test` créée avec le
+- [x] `compose.yaml` et son script SQL d'initialisation : base `salespulse_test` créée avec le
   volume (D14) ; volume existant : l'utilisateur le recrée (`docker compose down -v`).
 - [ ] `apps/api/src/server/database.ts` : `createDatabase(url)` rend une instance Kysely sur un
   pool `pg` et sa fermeture ; `date` en chaîne, `timestamptz` en `Date` UTC, `int8` en `number`,
@@ -231,6 +231,10 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
   `dev:server`) : à trancher pour la vérification à la main de la phase D.
 - 2026-11-30 : `z.url` retire les espaces autour de l'URL avant de l'accepter, là où `PORT`
   refuse `" 3000"` ; écart laissé tel quel, la valeur gardée étant propre.
+- 2026-11-30 : sous SELinux en mode `Enforcing` (Fedora), le conteneur ne lit pas un dossier
+  monté depuis le répertoire personnel : le montage des scripts d'initialisation prend l'option
+  `z`, ignorée hors SELinux. Volume recréé par l'utilisateur : script exécuté, `salespulse_test`
+  appartient à `salespulse`, qui peut y créer un schéma.
 
 ## Workflow Git
 
@@ -238,6 +242,7 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 - `chore:` pour Docker, les scripts et les dépendances (phase A) ;
 - `feat:` pour `DATABASE_URL` obligatoire dans la configuration, avec sa valeur dans l'étape de
   démarrage du CI (phase B) ;
+- `chore:` pour la base `salespulse_test` déclarée dans `compose.yaml` (phase B) ;
 - `feat:` pour la connexion et la base de test (phase B) ;
 - `feat:` pour l'exécution des migrations et la table `organizations` (phase C) ;
 - `feat:` pour les migrations au démarrage du serveur (phase D) ;

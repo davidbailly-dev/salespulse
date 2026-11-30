@@ -1,4 +1,5 @@
-# Base PostgreSQL locale du développement et des tests (jalon 013) : `npm run db:up`, `npm run db:down`.
+# Bases PostgreSQL locales (jalon 013) : `salespulse` pour le développement, `salespulse_test`
+# pour les tests. `npm run db:up`, `npm run db:down`.
 # Identifiants de développement seulement, la base n'écoutant que sur la machine locale.
 services:
     postgres:
@@ -14,6 +15,10 @@ services:
             # Depuis PostgreSQL 18, l'image range ses données sous /var/lib/postgresql/18/docker :
             # le volume se monte sur le dossier parent.
             - postgres-data:/var/lib/postgresql
+            # Crée la base des tests `salespulse_test` à la création du volume (jalon 013, D14).
+            # `z` étiquette le dossier pour que le conteneur le lise sous SELinux (Fedora) ; sans
+            # effet ailleurs.
+            - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro,z
         healthcheck:
             # Par TCP : pendant l'initialisation, le serveur temporaire n'écoute que sur le socket
             # Unix, si bien que la base n'est déclarée prête qu'une fois vraiment ouverte.
