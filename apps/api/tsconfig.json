@@ -10,6 +10,7 @@
   },
   "include": [
     "src/**/*.ts",
-    "vitest.config.mts"
+    "vitest.config.mts",
+    "vitest.globalSetup.ts"
   ]
 }

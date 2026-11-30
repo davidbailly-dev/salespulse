@@ -1,0 +1,19 @@
+import type { TestProject } from 'vitest/node';
+
+import { createTestSchema } from './src/testing/database';
+
+// Schéma de la suite (jalon 013, D14) : créé une fois avant tous les tests dans la base de
+// TEST_DATABASE_URL, fourni aux tests par `inject('testDatabaseUrl')`, supprimé à la fin. Sans
+// serveur joignable, la suite échoue ici, avec la commande à lancer (D8) : jamais de test sauté.
+export default async function setup(project: TestProject): Promise<() => Promise<void>> {
+    const schema = await createTestSchema();
+    project.provide('testDatabaseUrl', schema.url);
+    return () => schema.drop();
+}
+
+declare module 'vitest' {
+    export interface ProvidedContext {
+        // URL de la base des tests dont les connexions travaillent dans le schéma de la suite.
+        testDatabaseUrl: string;
+    }
+}

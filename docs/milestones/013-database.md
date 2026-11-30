@@ -159,7 +159,7 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 - [x] `apps/api/package.json` : dépendances `pg` et `kysely`, `@types/pg` en développement
   (D3) ; `dev:server` charge `.env` s'il existe (D6).
 
-## Phase B — Connexion et base de test 🔄 (relecture critique)
+## Phase B — Connexion et base de test ✅ (relecture critique)
 
 - [x] `apps/api/src/server/config.ts` : `DATABASE_URL` obligatoire, schéma `postgres://` ou
   `postgresql://`, nommée sans sa valeur dans l'erreur (D6).
@@ -169,10 +169,10 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
   pool `pg` et sa fermeture ; `date` en chaîne, `timestamptz` en `Date` UTC, `int8` en `number`,
   refusé hors des entiers sûrs (D7) ; reçoit aussi le logger : une connexion inactive perdue est
   journalisée (code et message de PostgreSQL seulement) sans arrêter le processus.
-- [ ] `apps/api/src/testing/database.ts` : `createTestSchema()` crée un schéma au nom unique
+- [x] `apps/api/src/testing/database.ts` : `createTestSchema()` crée un schéma au nom unique
   dans la base de `TEST_DATABASE_URL` (par défaut `salespulse_test`) et rend l'URL qui y mène et
   sa suppression ; serveur injoignable : erreur qui dit de lancer `npm run db:up` (D8, D14).
-- [ ] `apps/api/vitest.globalSetup.ts` et `vitest.config.mts` : schéma de la suite créé avant
+- [x] `apps/api/vitest.globalSetup.ts` et `vitest.config.mts` : schéma de la suite créé avant
   les tests, supprimé après (D14) ; les migrations s'y branchent en phase C.
 
 ## Phase C — Migrations ⬜ (relecture critique)
@@ -248,6 +248,15 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 - 2026-11-30 : reportés en phase D, avec `main.ts` : délai de connexion
   (`connectionTimeoutMillis`, attente sans fin par défaut). Hors périmètre tant qu'aucune colonne
   n'en a besoin : tableaux de `date` et d'`int8`, laissés aux conversions par défaut de pg.
+- 2026-11-30 : l'URL du schéma de test porte `options=-c search_path=<schéma>`, que pg transmet
+  à PostgreSQL : `createDatabase` reste inchangé et le code testé ignore qu'il tourne dans un
+  schéma. Les schémas laissés par un arrêt brutal ne sont pas nettoyés (option retenue avec
+  l'utilisateur) : sans effet sur les tests, chaque exécution ayant le sien, et `docker compose
+  down -v` remet tout à zéro. Vérifié par l'utilisateur : en mode watch, le schéma de la suite
+  existe, et Ctrl+C le supprime (le nettoyage du `globalSetup` s'exécute à l'interruption).
+- 2026-11-30 : pg signale que `sslmode=require`, celui des URL fournies par Neon, changera de
+  sens à sa prochaine version majeure (alias de `verify-full` aujourd'hui, sémantique de libpq
+  ensuite) : écrire `sslmode=verify-full` au jalon « Déploiement du socle ».
 
 ## Workflow Git
 
