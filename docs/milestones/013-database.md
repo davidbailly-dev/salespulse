@@ -117,6 +117,36 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
   les contextes. La façon dont un repository reçoit la connexion et ses types de tables se
   tranche au premier repository : la règle d'imports interdit à `infrastructure/` d'importer
   `server/`.
+- **D14 (2026-11-30) — remplace D8 en partie : bases déclarées, schéma jetable par exécution** :
+  le code ne crée ni ne supprime jamais de base. Chaque base est déclarée hors du code :
+  `salespulse` (développement) par `compose.yaml`, `salespulse_test` (tests) par un script SQL
+  d'initialisation monté dans `compose.yaml`, celle du CI par son service PostgreSQL, celle de
+  production par l'utilisateur dans la console de Neon (jalon « Déploiement du socle »). Le
+  `globalSetup` de Vitest crée dans la base de `TEST_DATABASE_URL` (par défaut `salespulse_test`)
+  un schéma au nom unique, y applique les migrations et le supprime à la fin ; les tests des
+  migrations créent leurs propres schémas. Le reste de D8 tient : transaction annulée pour chaque
+  test qui écrit, tests jamais sautés, message qui dit de lancer `npm run db:up`.
+  - Raisons : le rôle de l'application n'a pas besoin du droit `CREATEDB` (moindre privilège),
+    comme chez Neon où la base est créée dans la console ; créer un schéma ne demande que d'être
+    propriétaire de la base ; un schéma vierge par exécution garde les tests déterministes et
+    permet de tester les migrations sur une base vide.
+  - Alternatives écartées : bases jetables créées par le code (D8), qui demandent `CREATEDB` et
+    une connexion d'administration ; bases créées à la main, étape de plus sur chaque poste et
+    impossible dans le CI ; tests directement dans `salespulse_test`, à vider entre deux
+    exécutions, sans base vierge pour les migrations.
+  - En local, l'utilisateur créé par l'image Docker est superutilisateur : le moindre privilège
+    ne s'y vérifie pas, il vaut pour le rôle de production.
+- **D15 (2026-11-30) — Staging au jalon « Ouverture aux testeurs »** : pas d'environnement de
+  staging au jalon « Déploiement du socle » ; il devient un prérequis de l'« Ouverture aux
+  testeurs » : second service Render qui déploie `develop`, base Neon à part, données de
+  démonstration ou de boutiques de test seulement, jamais celles de la production. Le
+  « Déploiement du socle » garde la configuration prête à l'accueillir (services décrits dans
+  `render.yaml`, aucune valeur propre à la production dans le code).
+  - Raisons : le staging vérifie la livraison (déploiement, migrations sur une vraie base Neon,
+    rollback, TLS, réveil à froid), ce que les tests ne vérifient pas ; tant que la production ne
+    porte que des données de démonstration, une erreur s'y répare par le rollback de Render, alors
+    qu'avec de vraies données une migration ratée touche un commerçant.
+  - Reportée dans l'index de la roadmap ; ce jalon ne concerne que le développement et le test.
 
 ## Phase A — Outillage local et dépendances ✅ (relecture légère)
 
@@ -129,18 +159,20 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 - [x] `apps/api/package.json` : dépendances `pg` et `kysely`, `@types/pg` en développement
   (D3) ; `dev:server` charge `.env` s'il existe (D6).
 
-## Phase B — Connexion et base de test ⬜ (relecture critique)
+## Phase B — Connexion et base de test 🔄 (relecture critique)
 
 - [x] `apps/api/src/server/config.ts` : `DATABASE_URL` obligatoire, schéma `postgres://` ou
   `postgresql://`, nommée sans sa valeur dans l'erreur (D6).
-- [ ] `apps/api/src/testing/database.ts` : `createTestDatabase()` crée une base au nom unique
-  sur le serveur de `TEST_DATABASE_URL` et rend son URL et sa suppression ; serveur injoignable :
-  erreur qui dit de lancer `npm run db:up` (D8).
-- [ ] `apps/api/vitest.globalSetup.ts` et `vitest.config.mts` : base de la suite créée et migrée
-  avant les tests, supprimée après (D8).
+- [ ] `compose.yaml` et son script SQL d'initialisation : base `salespulse_test` créée avec le
+  volume (D14) ; volume existant : l'utilisateur le recrée (`docker compose down -v`).
 - [ ] `apps/api/src/server/database.ts` : `createDatabase(url)` rend une instance Kysely sur un
   pool `pg` et sa fermeture ; `date` en chaîne, `timestamptz` en `Date` UTC, `int8` en `number`,
   refusé hors des entiers sûrs (D7).
+- [ ] `apps/api/src/testing/database.ts` : `createTestSchema()` crée un schéma au nom unique
+  dans la base de `TEST_DATABASE_URL` (par défaut `salespulse_test`) et rend l'URL qui y mène et
+  sa suppression ; serveur injoignable : erreur qui dit de lancer `npm run db:up` (D8, D14).
+- [ ] `apps/api/vitest.globalSetup.ts` et `vitest.config.mts` : schéma de la suite créé avant
+  les tests, supprimé après (D14) ; les migrations s'y branchent en phase C.
 
 ## Phase C — Migrations ⬜ (relecture critique)
 
@@ -150,14 +182,16 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
   fois quand deux appels sont concurrents (D4).
 - [ ] `apps/api/src/migrations/0001-organizations.ts` et `migrations/index.ts` : table
   `organizations` (`id uuid` clé primaire, `name text` non vide, `timezone text`,
-  `created_at timestamptz`), selon D12 ; appliquée sur une base vierge par les tests.
+  `created_at timestamptz`), selon D12 ; appliquée sur un schéma vierge par les tests (D14).
+- [ ] `apps/api/vitest.globalSetup.ts` : migrations appliquées au schéma de la suite (D14).
 
 ## Phase D — Serveur et intégration continue ⬜ (relecture standard)
 
 - [ ] `apps/api/src/main.ts` : base créée depuis la configuration, migrations appliquées avant
   l'écoute, échec en `fatal` et code 1 (D5) ; pool fermé à l'arrêt propre, après le serveur.
-- [ ] `.github/workflows/ci.yml` : service PostgreSQL 18, `TEST_DATABASE_URL` pour `npm test`,
-  `DATABASE_URL` pour l'étape de démarrage ; le job garde son nom `checks`.
+- [ ] `.github/workflows/ci.yml` : service PostgreSQL 18 dont la base est déclarée par le
+  service (D14), `TEST_DATABASE_URL` pour `npm test`, `DATABASE_URL` pour l'étape de démarrage,
+  qui remplace l'URL provisoire de la phase B ; le job garde son nom `checks`.
 - [ ] Vérification à la main, notée au Journal : `npm run db:up`, puis `npm run dev:server` et
   `npm run start:server` (après le build) appliquent la migration au premier démarrage et
   aucune au second ; `DATABASE_URL` absente ou base arrêtée : `fatal` et code 1, sans URL dans
@@ -166,7 +200,7 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 ## Phase E — Documentation ⬜ (relecture légère)
 
 - [ ] `.claude/rules/api.md` : base et migrations (D4, D5, D12, D13), migrations *expand /
-  contract*, tests contre la base (D8), test d'isolation par repository (D11).
+  contract*, tests contre la base (D8, D14), test d'isolation par repository (D11).
 - [ ] `.claude/rules/ci.md` : service PostgreSQL du CI.
 - [ ] `CLAUDE.md` : commandes `db:up` et `db:down`, `.env` pour `dev:server`, Docker requis par
   `npm test` à la racine.

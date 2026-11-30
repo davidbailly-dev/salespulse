@@ -42,8 +42,11 @@ testé par le CI, démarrage du serveur compris, sans être déployé.
 
 - ⬜ **Déploiement du socle** : prérequis Base de données (jalon 013).
   - `render.yaml`, serveur unique lancé par Render, base Neon en région Frankfurt, migrations
-    appliquées au démarrage (jalon 013, D5) ; en option, une branche de base Neon par branche
-    Git ; `/health` ne touche pas la base (jalon 013, D9).
+    appliquées au démarrage (jalon 013, D5) ; base de production créée par l'utilisateur dans la
+    console de Neon, jamais par le code (jalon 013, D14) ; en option, une branche de base Neon
+    par branche Git ; `/health` ne touche pas la base (jalon 013, D9).
+  - pas de staging, mais une configuration prête à l'accueillir : services décrits dans
+    `render.yaml`, aucune valeur propre à la production dans le code (jalon 013, D15).
   - `start` et Render passent de Next.js seul au serveur unique (`start:server`, jalon 011, D8) ;
     commande de démarrage qui transmet `SIGTERM` au processus du serveur, sans la commande `tsx`
     (jalon 011, D12) ; health check sur `/health` (`healthCheckPath`), à confirmer dans
@@ -116,6 +119,10 @@ testé par le CI, démarrage du serveur compris, sans être déployé.
     statuts personnalisés exposés par l'API REST ; à trancher : catégorie principale d'un
     produit, que WooCommerce ne désigne pas (jalon 010, D13).
 - ⬜ **Ouverture aux testeurs** : prérequis Connecteur WooCommerce.
+  - staging en place avant l'arrivée des vraies données (jalon 013, D15) : second service Render
+    qui déploie `develop`, base Neon à part, données de démonstration ou de boutiques de test
+    seulement ; il vérifie la livraison (déploiement, migrations sur une vraie base Neon,
+    rollback) avant `main` ;
   - journal d'audit (P18) ; Sentry côté API et navigateur, région UE (D24) ;
   - erreurs Sentry rattachées à leur release (version et source maps), vérifiées dans la
     procédure de release ;
