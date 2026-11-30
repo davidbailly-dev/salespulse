@@ -190,9 +190,10 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 
 - [ ] `apps/api/src/main.ts` : base créée depuis la configuration, migrations appliquées avant
   l'écoute, échec en `fatal` et code 1 (D5) ; pool fermé à l'arrêt propre, après le serveur.
-- [ ] `.github/workflows/ci.yml` : service PostgreSQL 18 dont la base est déclarée par le
+- [x] `.github/workflows/ci.yml` : service PostgreSQL 18 dont la base est déclarée par le
   service (D14), `TEST_DATABASE_URL` pour `npm test`, `DATABASE_URL` pour l'étape de démarrage,
-  qui remplace l'URL provisoire de la phase B ; le job garde son nom `checks`.
+  qui remplace l'URL provisoire de la phase B ; le job garde son nom `checks`. Fait avant la
+  phase C, pour que chaque commit soit vérifiable par le CI.
 - [ ] Vérification à la main, notée au Journal : `npm run db:up`, puis `npm run dev:server` et
   `npm run start:server` (après le build) appliquent la migration au premier démarrage et
   aucune au second ; `DATABASE_URL` absente ou base arrêtée : `fatal` et code 1, sans URL dans
@@ -257,6 +258,12 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 - 2026-11-30 : pg signale que `sslmode=require`, celui des URL fournies par Neon, changera de
   sens à sa prochaine version majeure (alias de `verify-full` aujourd'hui, sémantique de libpq
   ensuite) : écrire `sslmode=verify-full` au jalon « Déploiement du socle ».
+- 2026-11-30 : depuis le schéma jetable, `npm test` demande une PostgreSQL ; le service du CI,
+  prévu en phase D, est avancé avant la phase C pour que chaque commit reste vérifiable par le
+  CI. Une seule base dans le CI, `salespulse` : les tests y travaillent dans leurs schémas, le
+  serveur démarre dans `public`. La simulation en local (`TEST_DATABASE_URL` vers `salespulse`)
+  a révélé un test qui attendait le nom `salespulse_test` en dur : il lit maintenant le nom dans
+  l'URL.
 
 ## Workflow Git
 
@@ -267,9 +274,9 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 - `chore:` pour la base `salespulse_test` déclarée dans `compose.yaml` (phase B) ;
 - `feat:` pour la connexion à PostgreSQL et ses conversions de types (phase B) ;
 - `feat:` pour le schéma jetable des tests et le `globalSetup` (phase B) ;
+- `ci:` pour le service PostgreSQL du CI (phase D, avancé avant la phase C) ;
 - `feat:` pour l'exécution des migrations et la table `organizations` (phase C) ;
 - `feat:` pour les migrations au démarrage du serveur (phase D) ;
-- `ci:` pour le service PostgreSQL du CI (phase D) ;
 - `docs:` pour la documentation durable (phase E) ;
 - `docs:` pour clore le jalon.
 

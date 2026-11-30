@@ -27,7 +27,10 @@ describe('createDatabase', () => {
     });
 
     it('exécute une requête sur la base de l’URL', async () => {
-        expect(await selectValue(db, 'current_database()')).toBe('salespulse_test');
+        // Nom lu dans l'URL : salespulse_test en local, la base du service dans le CI.
+        const database = new URL(testDatabaseUrl()).pathname.slice(1);
+
+        expect(await selectValue(db, 'current_database()')).toBe(database);
     });
 
     describe('date : chaîne AAAA-MM-JJ, jamais une Date (jalon 013, D7)', () => {
