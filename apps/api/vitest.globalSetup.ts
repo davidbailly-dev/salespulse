@@ -15,9 +15,13 @@ export default async function setup(project: TestProject): Promise<() => Promise
     const db = createDatabase(schema.url, createLogger('silent'));
     try {
         await migrateToLatest(db, migrations);
-    } finally {
+    } catch (error) {
+        // Migration en cours d'écriture qui échoue : le schéma ne reste pas dans la base.
         await db.destroy();
+        await schema.drop();
+        throw error;
     }
+    await db.destroy();
     project.provide('testDatabaseUrl', schema.url);
     return () => schema.drop();
 }

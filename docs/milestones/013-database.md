@@ -264,16 +264,17 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 - [x] README : relu contre la branche ; badges PostgreSQL et Kysely, comme Express, en place sans
   être déployé. Usage inchangé : `npm run dev` lance l'interface sans base.
 
-## Phase F — Correctifs de la revue de code 🔄 (relecture critique)
+## Phase F — Correctifs de la revue de code ✅ (relecture critique)
 
 Points relevés par `/code-review` sur la branche, triés avec l'utilisateur.
 
 - [x] `apps/api/src/server/database.ts` : une connexion coupée pendant son prêt (transaction en
   cours entre deux requêtes) n'arrête plus le processus : écouteur `error` posé sur chaque client
   à sa création, une seule ligne de journal par connexion perdue, transaction rejetée.
-- [ ] `apps/api/vitest.globalSetup.ts` : schéma de la suite supprimé quand ses migrations
-  échouent.
-- [ ] `apps/api/src/testing/database.ts` : délai de connexion de 10 secondes (comme D19) ;
+- [x] `apps/api/vitest.globalSetup.ts` : schéma de la suite supprimé quand ses migrations
+  échouent ; vérifié à la main avec une migration cassée temporaire (aucun schéma laissé, un sans
+  le correctif).
+- [x] `apps/api/src/testing/database.ts` : délai de connexion de 10 secondes (comme D19) ;
   `search_path` ajouté au paramètre `options` de l'URL au lieu de le remplacer ; URL invalide
   refusée sans être recopiée dans le message.
 
@@ -396,6 +397,8 @@ Points relevés par `/code-review` sur la branche, triés avec l'utilisateur.
 - `feat:` pour le délai de connexion (phase D, relecture critique) ;
 - `feat:` pour les migrations au démarrage du serveur (phase D) ;
 - `docs:` pour la documentation durable (phase E) ;
+- `fix:` pour la connexion coupée pendant son prêt (phase F, relecture critique) ;
+- `fix:` pour l'outillage de test : nettoyage, délai, options et URL (phase F) ;
 - `docs:` pour clore le jalon.
 
 Points d'arrêt : à chaque commit des phases B et C (relecture critique : test rouge, puis diff),

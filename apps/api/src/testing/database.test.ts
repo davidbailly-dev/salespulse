@@ -1,5 +1,7 @@
+import { createServer, type AddressInfo, type Socket } from 'node:net';
+
 import { sql, type Kysely } from 'kysely';
-import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 
 import { createDatabase } from '../server/database';
 import { createLogger } from '../server/logger';
@@ -97,6 +99,80 @@ describe('createTestSchema', () => {
         expect(error.message).toContain('127.0.0.1:1');
         expect(error.message).not.toContain('s3cr3t');
         expect(JSON.stringify(error)).not.toContain('s3cr3t');
+    });
+
+    // Une URL que pg accepterait mais que l'analyse d'URL refuse : l'erreur d'origine porterait
+    // l'URL entière, mot de passe compris, dans sa propriété `input`.
+    it('URL invalide : la refuse en nommant la variable, sans recopier l’URL', async () => {
+        const error = await createTestSchema(
+            '//salespulse:s3cr3t@127.0.0.1:1/salespulse_test',
+        ).then(
+            () => {
+                throw new Error('createTestSchema aurait dû échouer');
+            },
+            (rejection: unknown) => rejection as Error,
+        );
+
+        expect(error.message).toContain('TEST_DATABASE_URL');
+        expect(error.message).not.toContain('s3cr3t');
+        expect(JSON.stringify(error)).not.toContain('s3cr3t');
+        expect(error.cause).toBeUndefined();
+    });
+
+    // Une URL qui porte déjà des options de session (celles de Neon, par exemple) les garde :
+    // le search_path s'y ajoute.
+    it('ajoute le search_path aux options de session de l’URL, sans les remplacer', async () => {
+        const url = new URL(testDatabaseUrl());
+        url.searchParams.set('options', '-c statement_timeout=5000');
+        const schema = await createTestSchema(url.toString());
+        const db = createDatabase(schema.url, silentLogger);
+        try {
+            const settings = await sql<{ schema: string; timeout: string }>`
+                select current_schema() as schema, current_setting('statement_timeout') as timeout
+            `.execute(db);
+
+            expect(settings.rows).toEqual([{ schema: schema.name, timeout: '5s' }]);
+        } finally {
+            await db.destroy();
+            await schema.drop();
+        }
+    });
+
+    // Serveur qui accepte la connexion TCP puis ne répond jamais : sans délai, la suite resterait
+    // bloquée dans le globalSetup au lieu de dire quoi faire (D8, D14).
+    it('serveur muet : abandonne au bout de 10 secondes et dit de lancer npm run db:up', async () => {
+        const sockets: Socket[] = [];
+        const silentServer = createServer((socket) => {
+            sockets.push(socket);
+        });
+        await new Promise<void>((resolve) => silentServer.listen(0, '127.0.0.1', resolve));
+        const { port } = silentServer.address() as AddressInfo;
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+            let settled: string | undefined;
+            void createTestSchema(
+                `postgres://salespulse:s3cr3t@127.0.0.1:${port}/salespulse_test`,
+            ).then(
+                () => (settled = 'schéma créé'),
+                (error: unknown) => (settled = (error as Error).message),
+            );
+            // Vrais tours de boucle : vi.waitFor avancerait l'horloge simulée.
+            while (sockets.length === 0) {
+                await new Promise((resolve) => setImmediate(resolve));
+            }
+
+            await vi.advanceTimersByTimeAsync(10_000);
+            await new Promise((resolve) => setImmediate(resolve));
+
+            expect(settled).toEqual(expect.stringContaining('npm run db:up'));
+            expect(settled).not.toContain('s3cr3t');
+        } finally {
+            vi.useRealTimers();
+            for (const socket of sockets) {
+                socket.destroy();
+            }
+            await new Promise((resolve) => silentServer.close(resolve));
+        }
     });
 });
 

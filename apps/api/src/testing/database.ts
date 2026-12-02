@@ -19,15 +19,32 @@ export type TestSchema = {
     drop(): Promise<void>;
 };
 
+// Même délai que la connexion du serveur (jalon 013, D19) : un serveur qui accepte la connexion
+// sans répondre fait échouer la suite avec la commande à lancer, au lieu de la bloquer.
+const CONNECTION_TIMEOUT_MILLIS = 10_000;
+
+// URL analysée une seule fois, avant toute connexion. Refusée sans l'erreur d'origine, qui
+// porterait l'URL entière, mot de passe compris (propriété `input`).
+function parseUrl(url: string): URL {
+    try {
+        return new URL(url);
+    } catch {
+        throw new Error('TEST_DATABASE_URL invalide : URL postgres:// ou postgresql:// attendue.');
+    }
+}
+
 // Exécute une instruction sur une connexion ouverte pour elle seule. Connexion impossible :
 // erreur qui nomme l'hôte, le port et la commande à lancer, jamais l'URL, qui porte le mot de
 // passe, ni l'erreur d'origine en cause.
-async function execute(url: string, statement: string): Promise<void> {
-    const client = new pg.Client({ connectionString: url });
+async function execute(url: URL, statement: string): Promise<void> {
+    const client = new pg.Client({
+        connectionString: url.toString(),
+        connectionTimeoutMillis: CONNECTION_TIMEOUT_MILLIS,
+    });
     try {
         await client.connect();
     } catch (error) {
-        const { hostname, port } = new URL(url);
+        const { hostname, port } = url;
         const code = (error as { code?: string }).code ?? 'erreur inconnue';
         throw new Error(
             `Base des tests injoignable sur ${hostname}:${port || '5432'} (${code}) : lancer ` +
@@ -46,16 +63,23 @@ async function execute(url: string, statement: string): Promise<void> {
 // travaille sans voir les autres, et s'y applique les migrations comme sur une base vide. Créer
 // un schéma ne demande que d'être propriétaire de la base, pas le droit CREATEDB.
 export async function createTestSchema(url: string = testDatabaseUrl()): Promise<TestSchema> {
+    const databaseUrl = parseUrl(url);
     // Nom tiré au hasard, en minuscules hexadécimales : sûr à insérer tel quel dans le SQL.
     const name = `test_${randomUUID().replaceAll('-', '')}`;
-    await execute(url, `create schema ${name}`);
+    await execute(databaseUrl, `create schema ${name}`);
 
-    const schemaUrl = new URL(url);
-    schemaUrl.searchParams.set('options', `-c search_path=${name}`);
+    // Options de session déjà présentes (celles de Neon, par exemple) gardées : le search_path
+    // s'y ajoute.
+    const schemaUrl = new URL(databaseUrl);
+    const options = schemaUrl.searchParams.get('options');
+    schemaUrl.searchParams.set(
+        'options',
+        [options, `-c search_path=${name}`].filter(Boolean).join(' '),
+    );
 
     return {
         name,
         url: schemaUrl.toString(),
-        drop: () => execute(url, `drop schema ${name} cascade`),
+        drop: () => execute(databaseUrl, `drop schema ${name} cascade`),
     };
 }
