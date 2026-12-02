@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 
 import { createDatabase } from '../server/database';
 import { createLogger } from '../server/logger';
+import { migrateToLatest } from '../server/migrations';
+import { migrations } from '../migrations';
 import { createTestSchema, testDatabaseUrl } from './database';
 
 const silentLogger = createLogger('silent');
@@ -108,6 +110,20 @@ describe('schéma de la suite (vitest.globalSetup.ts)', () => {
             );
 
             expect(current.rows[0]?.name).toMatch(/^test_[0-9a-f]{32}$/);
+        } finally {
+            await db.destroy();
+        }
+    });
+
+    // Les tests des repositories y trouvent les tables (jalon 013, D14) : rien ne reste en
+    // attente après le globalSetup.
+    it('a reçu toutes les migrations', async () => {
+        const db = createDatabase(inject('testDatabaseUrl'), silentLogger);
+        try {
+            const report = await migrateToLatest(db, migrations);
+
+            expect(report).toEqual({ applied: [], ahead: [] });
+            expect(Object.keys(migrations)).not.toHaveLength(0);
         } finally {
             await db.destroy();
         }

@@ -209,7 +209,7 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 - [x] `apps/api/vitest.globalSetup.ts` et `vitest.config.mts` : schéma de la suite créé avant
   les tests, supprimé après (D14) ; les migrations s'y branchent en phase C.
 
-## Phase C — Migrations ⬜ (relecture critique)
+## Phase C — Migrations ✅ (relecture critique)
 
 - [x] `apps/api/src/server/migrations.ts` : `migrateToLatest(db, migrations)` applique dans
   l'ordre les migrations en attente, ne refait rien au second appel, s'arrête à la première qui
@@ -217,10 +217,10 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
   fois quand deux appels sont concurrents (D4) ; annule les précédentes du même appel (D16) ;
   tolère une base en avance sur le code et rend ses migrations inconnues (D17) ; exécuteur
   maison, sans le Migrator de Kysely (D18).
-- [ ] `apps/api/src/migrations/0001-organizations.ts` et `migrations/index.ts` : table
+- [x] `apps/api/src/migrations/0001-organizations.ts` et `migrations/index.ts` : table
   `organizations` (`id uuid` clé primaire, `name text` non vide, `timezone text`,
   `created_at timestamptz`), selon D12 ; appliquée sur un schéma vierge par les tests (D14).
-- [ ] `apps/api/vitest.globalSetup.ts` : migrations appliquées au schéma de la suite (D14).
+- [x] `apps/api/vitest.globalSetup.ts` : migrations appliquées au schéma de la suite (D14).
 
 ## Phase D — Serveur et intégration continue ⬜ (relecture standard)
 
