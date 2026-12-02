@@ -1,4 +1,4 @@
-# Jalon 013 — Base de données 🔄
+# Jalon 013 — Base de données ✅
 
 Branche : `feature/database` (depuis `develop`). Livré dans : —
 
@@ -424,4 +424,56 @@ dépassement se signale avant la phase où il apparaît.
 
 ## Bilan
 
-<Rempli à la clôture.>
+**Fait.** `apps/api` se connecte à PostgreSQL 18 (Docker en local, service du CI), applique ses
+migrations au démarrage du serveur avant d'écouter le port, et ses tests tournent contre une
+vraie base, chaque exécution dans un schéma jetable migré. La table `organizations` prouve la
+chaîne. Render lance toujours Next.js seul.
+
+**Chiffres.**
+- Tests : 244 pour `apps/api` (20 fichiers), dont 47 dans les fichiers ajoutés par le jalon : connexion et
+  conversions (17), outillage du schéma jetable (10), exécution des migrations (11), migrations
+  au démarrage (4), table `organizations` (5) ; 685 pour `apps/web`, inchangés.
+- Taille, commentaires compris : 354 lignes de production (dont 59 de CI, de Docker et de
+  configuration) et 1 068 lignes de tests et de helpers, soit environ 1 420 lignes pour une
+  estimation de 700. Dépassement du seuil de 800 signalé et accepté par l'utilisateur (Journal) :
+  exécuteur maison et ses tests (D18), délai de connexion (D19), correctifs de la revue.
+- 16 commits : 2 `docs:` de plan (plan, puis sa révision), 2 `chore:`, 7 `feat:`, un `ci:`,
+  2 `fix:`, un `docs:` de documentation durable et ce `docs:` de clôture.
+
+**Écarts avec le plan.**
+- Bases déclarées hors du code et schéma jetable par exécution (D14) à la place des bases
+  jetables créées par le code (D8).
+- Service PostgreSQL du CI avancé avant la phase C, pour que chaque commit reste vérifiable.
+- Exécuteur de migrations maison à la place du Migrator de Kysely (D18), après la découverte de
+  son introspection de tous les schémas et de son refus d'une base en avance (D17) ; une seule
+  transaction par démarrage (D16).
+- Ajouts : délai de connexion (D19) ; staging reporté à l'« Ouverture aux testeurs » (D15) ;
+  phase F pour les correctifs de `/code-review` (connexion prêtée coupée qui arrêtait le
+  processus, outillage de test).
+- Reportés : tableaux de `date` et d'`int8` et `sum(bigint)` en `numeric`, au jalon
+  « Indicateurs côté serveur » ; TLS `verify-full` et rôles de production, au « Déploiement du
+  socle » (audit de sécurité). Inscrits dans l'index de la roadmap et dans `.claude/rules/api.md`.
+
+**Vérifications réellement faites.**
+- `npm test`, `npm run lint`, `npm run typecheck` et `npm run build` sans erreur en local, sur la
+  base du projet, à l'état final de la branche.
+- `npm test` sans serveur joignable : échec avec le message qui dit de lancer `npm run db:up`
+  (constaté avant le lancement de la base, en phase C).
+- `start:server` après le build et `dev:server` : migration appliquée au premier démarrage,
+  aucune au second, `/health` et `/dashboard` répondent, `SIGTERM` arrête avec le code 0.
+- Échecs de démarrage en `fatal` et code 1, sans le mot de passe : `DATABASE_URL` absente, port
+  fermé (base arrêtée simulée, Docker n'étant pas accessible à l'agent), mauvais mot de passe,
+  serveur muet ; historique de migrations étranger refusé sans rien modifier (ancien conteneur).
+- Chaque comportement critique prouvé par un test rouge, et par mutation quand le test était de
+  caractérisation (verrou, contrôle de l'historique, délai de 10 s, connexion prêtée).
+- `/code-review` (6 points : 4 corrigés, 2 reportés) et `/security-audit` en mode diff (aucun
+  problème, 2 points à vérifier au déploiement).
+- Reste à constater : `checks` au vert sur la pull request, tests contre la base et étape de
+  démarrage comprises.
+
+**Documentation durable.** Les décisions qui dépassent le jalon sont reportées dans
+`.claude/rules/api.md` (base, migrations *expand / contract*, exécuteur, conventions du schéma,
+tests contre la base, isolation par repository), `.claude/rules/ci.md`, `CLAUDE.md`,
+`docs/stack.md` (PostgreSQL en place, entrée Kysely) et `docs/domain-model.md` (UUID v7, schéma
+de la base). README : badges PostgreSQL et Kysely ; usage inchangé, la capture du Dashboard
+reste juste.

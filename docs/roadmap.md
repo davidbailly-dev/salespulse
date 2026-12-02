@@ -7,10 +7,11 @@ Légende : ⬜ à faire · 🔄 en cours · ✅ terminé
 
 ## En cours
 
-- 🔄 [013 — Base de données](milestones/013-database.md)
+Aucun.
 
 ## Terminés
 
+- ✅ [013 — Base de données](milestones/013-database.md) — non publié
 - ✅ [012 — Instructions de l'agent allégées](milestones/012-agent-instructions.md) — non publié
 - ✅ [011 — Serveur API](milestones/011-api-server.md) — non publié
 - ✅ [010 — Modèle de données](milestones/010-data-model.md) — non publié
@@ -36,7 +37,7 @@ source (piste « Analytics réel »). Chaque jalon laisse `main` déployable.
 
 Le socle du backend se découpe en quatre jalons courts, pour que chaque pull request reste
 relisible (seuils dans `CLAUDE.md`) : les deux premiers, Modèle de données (jalon 010) et Serveur
-API (jalon 011), sont terminés, et le troisième, Base de données (jalon 013), est en cours.
+API (jalon 011), puis Base de données (jalon 013), sont terminés ; reste le Déploiement du socle.
 Jusqu'au jalon « Déploiement du socle », Render continue de lancer Next.js seul : `apps/api` est
 testé par le CI, démarrage du serveur compris, sans être déployé.
 
@@ -52,6 +53,12 @@ testé par le CI, démarrage du serveur compris, sans être déployé.
     (jalon 011, D12) ; health check sur `/health` (`healthCheckPath`), à confirmer dans
     l'interface de Render pour l'offre gratuite ; volume des lignes de journal des sondes de
     `/health` à mesurer avant de les filtrer (Journal du jalon 011).
+  - base de production (audit de sécurité du jalon 013) : `sslmode=verify-full` dans l'URL de
+    Neon, et refus éventuel par la configuration d'une URL de production sans lui ; deux rôles à
+    envisager, l'un propriétaire du schéma pour les migrations du démarrage, l'autre limité aux
+    lignes pour les requêtes, sinon un seul rôle accepté en connaissance de cause (jalon 013,
+    D14) ; niveau `error` de la ligne « Connexion à PostgreSQL perdue » à revoir si la mise en
+    veille de Neon en produit régulièrement.
 - ⬜ **Authentification et organisations** : prérequis Déploiement du socle.
   - connexion par e-mail et mot de passe (D4) : argon2id, cookie de session `HttpOnly` /
     `Secure` / `SameSite`, protection CSRF, CORS limité, en-têtes de sécurité ;
@@ -97,6 +104,9 @@ testé par le CI, démarrage du serveur compris, sans être déployé.
     TDD ; hooks réécrits pour charger les agrégats ; les listes brutes du contrat sont remplacées
     par des agrégats nommés par usage (jalon 010, D5) ; la période devient une plage de jours
     locaux (jalon 010, D40) ; comble les écarts **I** de `docs/domain-model.md` ;
+  - lecture des agrégats (revue de code du jalon 013) : `sum(bigint)` revient en `numeric`, lu
+    en chaîne par pg, à convertir par un cast `::int8` systématique ou un parseur ; tableaux de
+    `date` et d'`int8` (`array_agg`) non convertis par la connexion (jalon 013, D7) ;
   - à trancher : le panier moyen et le chiffre d'affaires par client, avant ou après
     remboursements (jalon 010, D10 et D11 ne le disent pas) ; le format du paramètre `?shop=`,
     UUID ou slug, avec la page de gestion des boutiques ;
