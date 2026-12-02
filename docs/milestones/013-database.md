@@ -232,17 +232,19 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
   `created_at timestamptz`), selon D12 ; appliquée sur un schéma vierge par les tests (D14).
 - [x] `apps/api/vitest.globalSetup.ts` : migrations appliquées au schéma de la suite (D14).
 
-## Phase D — Serveur et intégration continue 🔄 (relecture standard)
+## Phase D — Serveur et intégration continue ✅ (relecture standard)
 
 - [x] `apps/api/src/server/database.ts` : délai de connexion de 10 secondes (D19) ; commit à
   part, en relecture critique comme la connexion.
-- [ ] `apps/api/src/main.ts` : base créée depuis la configuration, migrations appliquées avant
+- [x] `apps/api/src/main.ts` : base créée depuis la configuration, migrations appliquées avant
   l'écoute, échec en `fatal` et code 1 (D5) ; pool fermé à l'arrêt propre, après le serveur.
+  Logique extraite dans `server/startupMigrations.ts` (`migrateOnStartup`, testée) : migrations
+  appliquées journalisées en `info`, base en avance en `warn` (D17).
 - [x] `.github/workflows/ci.yml` : service PostgreSQL 18 dont la base est déclarée par le
   service (D14), `TEST_DATABASE_URL` pour `npm test`, `DATABASE_URL` pour l'étape de démarrage,
   qui remplace l'URL provisoire de la phase B ; le job garde son nom `checks`. Fait avant la
   phase C, pour que chaque commit soit vérifiable par le CI.
-- [ ] Vérification à la main, notée au Journal : `npm run db:up`, puis `npm run dev:server` et
+- [x] Vérification à la main, notée au Journal : `npm run db:up`, puis `npm run dev:server` et
   `npm run start:server` (après le build) appliquent la migration au premier démarrage et
   aucune au second ; `DATABASE_URL` absente ou base arrêtée : `fatal` et code 1, sans URL dans
   le journal ; `SIGTERM` arrête le serveur et ferme le pool.
@@ -338,6 +340,21 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 - 2026-12-02 : l'erreur de pg à l'expiration du délai (« Connection terminated due to connection
   timeout ») ne contient ni l'URL ni le mot de passe. `start:server` reste sans `.env` (D6) : la
   vérification à la main lui passera `DATABASE_URL` dans la commande.
+- 2026-12-02 : la base qui répondait sur `127.0.0.1:5432` depuis le début de la phase B n'était
+  pas celle du projet, mais le conteneur `salespulse-postgres` d'un ancien projet (mêmes
+  identifiants, `restart: unless-stopped`), dont la base `salespulse` portait déjà une table
+  `schema_migrations` d'un autre outil (`001_init.sql`). Le premier `start:server` a refusé de
+  démarrer (historique incohérent, D17), sans rien modifier : la transaction a été annulée. Les
+  tests des phases B et C avaient tourné dans ses schémas jetables. Conteneur et volume supprimés
+  par l'utilisateur, base du projet lancée ; suite relancée au vert sur elle.
+- 2026-12-02 : vérification à la main, sur le build, `DATABASE_URL` passée dans la commande :
+  premier démarrage, `migrations appliquées` (`0001-organizations`) ; second, `base à jour` ;
+  `/health` renvoie la version, `/dashboard` répond 200, `SIGTERM` arrête avec le code 0. En
+  `fatal` et code 1, sans le mot de passe dans le journal : `DATABASE_URL` absente, port fermé
+  (base arrêtée simulée, Docker n'étant pas accessible à l'agent), mauvais mot de passe, serveur
+  muet (sortie après 12 s, délai de D19 compris). pino ajoute le message de la cause à celui de
+  l'erreur : une migration en échec donne `Migrations impossibles : <nom> a échoué: <raison de
+  PostgreSQL>`. `dev:server` : `base à jour`, `/health` répond, `SIGTERM` l'arrête proprement.
 - 2026-12-02 : le commit prévu pour la phase C se découpe en deux (exécution des migrations, puis
   table `organizations`), pour des lots plus courts en relecture critique.
 
