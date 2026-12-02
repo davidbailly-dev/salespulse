@@ -192,8 +192,9 @@ structurants (icônes, configuration du linter) n'ont pas d'entrée.
 - **Rôle** : lanceur de tous les tests : calculs d'indicateurs, filtres, invariants des
   générateurs et routes API en environnement `node`, composants et hooks dans un DOM simulé
   (jalon 009, avec Testing Library et jsdom) ; dans le backend, value objects du domaine
-  (`apps/api`, jalon 010), puis use cases avec des adapters en mémoire, connecteurs et isolation
-  entre organisations.
+  (`apps/api`, jalon 010), exécution des migrations et connexion contre une vraie PostgreSQL
+  (jalon 013), puis use cases avec des adapters en mémoire, adapters SQL, connecteurs et
+  isolation entre organisations.
 - **Pourquoi** : fonctionne avec TypeScript sans configuration lourde, se lance en un fichier ou
   en suite complète, et permet d'écrire les tests avant le code. Ses `projects` choisissent
   l'environnement par type de fichier : la logique pure garde la vitesse de `node`.
@@ -253,7 +254,9 @@ structurants (icônes, configuration du linter) n'ont pas d'entrée.
 
 ## PostgreSQL
 
-- **Statut** : prévu (jalon « Base de données »).
+- **Statut** : en place (jalon 013), pas encore déployé : base Docker en local, service
+  PostgreSQL dans le CI, migrations appliquées au démarrage du serveur. Neon arrive au jalon
+  « Déploiement du socle ».
 - **Rôle** : base de données du backend : organisations, membres, boutiques, commandes, produits,
   clients pseudonymisés, tâches de synchronisation, journal d'audit. Neon en production, région
   Frankfurt, et une base Docker en local.
@@ -276,6 +279,29 @@ structurants (icônes, configuration du linter) n'ont pas d'entrée.
   - MongoDB : les relations (organisation, boutique, commande, client) et les agrégats sont plus
     naturels en SQL.
 - **Principe servi** : P1, P6, P11, P13, P14, P17.
+
+## Kysely
+
+- **Statut** : en place (jalon 013), pas encore déployé.
+- **Rôle** : constructeur de requêtes SQL typé du backend, sur le pilote `pg` : requêtes des
+  repositories et des adapters de lecture, écriture des migrations. Les migrations sont
+  exécutées par un exécuteur maison, pas par le Migrator de Kysely (jalon 013, D18).
+- **Pourquoi** (jalon 013, D3) :
+  - les requêtes d'agrégat des indicateurs restent du SQL lisible (`SUM`, `GROUP BY`), écrit et
+    maîtrisé par le projet (P6) ;
+  - les requêtes sont typées par la description des tables : une colonne renommée ou mal
+    orthographiée casse la compilation, et le type des lignes lues est déduit plutôt qu'écrit à
+    la main (P4) ;
+  - sans ORM : les repositories traduisent eux-mêmes entre lignes et aggregates, et le domaine
+    reste pur.
+- **Alternatives écartées** (jalon 013, D3) :
+  - SQL brut avec `pg` : les types des lignes s'écrivent et se vérifient à la main ;
+  - Drizzle : génère les migrations par différence de schéma, moins maîtrisable pour des
+    migrations rétrocompatibles ;
+  - Prisma : client généré, langage de schéma propre et moteur à part, plus lourd et orienté
+    entities chargées ;
+  - `postgres` (porsager) : moins répandu et sans constructeur typé.
+- **Principe servi** : P6, P4.
 
 ## Render
 
@@ -308,7 +334,8 @@ structurants (icônes, configuration du linter) n'ont pas d'entrée.
   est exigé pour merger dans `develop` et `main`.
 - **Rôle** : intégration continue. À chaque pull request vers `develop` ou `main` et à chaque
   push sur ces branches : installation, lint, vérification de types, tests et build ; avec le
-  backend, tests d'intégration sur une base PostgreSQL jetable.
+  backend, tests de l'API contre un service PostgreSQL, dans un schéma jetable par exécution
+  (jalon 013).
 - **Pourquoi** :
   - le dépôt est sur GitHub : l'intégration continue y est intégrée et gratuite pour l'usage du
     projet ;

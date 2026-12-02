@@ -21,6 +21,23 @@ jobs:
     checks:
         runs-on: ubuntu-latest
         timeout-minutes: 15
+        # PostgreSQL de la même version majeure qu'en local et chez Neon (jalon 013, D2). Sa base est
+        # déclarée par le service, jamais créée par le code (D14) : les tests y travaillent chacun
+        # dans un schéma jetable, le serveur démarre dans le schéma public.
+        services:
+            postgres:
+                image: postgres:18
+                env:
+                    POSTGRES_USER: salespulse
+                    POSTGRES_PASSWORD: salespulse
+                    POSTGRES_DB: salespulse
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -h 127.0.0.1 -U salespulse -d salespulse"
+                    --health-interval 2s
+                    --health-timeout 5s
+                    --health-retries 15
         steps:
             - uses: actions/checkout@v7
               with:
@@ -35,11 +52,16 @@ jobs:
             - run: npm run lint
             - run: npm run typecheck
             - run: npm test
+              env:
+                  TEST_DATABASE_URL: postgres://salespulse:salespulse@127.0.0.1:5432/salespulse
             - run: npm run build
 
             # Serveur unique (jalon 011, D10) : il démarre sur le build, /health renvoie la version
             # du package.json racine, et SIGTERM l'arrête proprement (D9).
+            # DATABASE_URL est exigée par la configuration (jalon 013, D6) : la base du service.
             - name: Démarrage du serveur
+              env:
+                  DATABASE_URL: postgres://salespulse:salespulse@127.0.0.1:5432/salespulse
               run: |
                   npm run start:server > server.log 2>&1 &
                   server=$!

@@ -11,6 +11,7 @@ Aucun.
 
 ## Terminés
 
+- ✅ [013 — Base de données](milestones/013-database.md) — non publié
 - ✅ [012 — Instructions de l'agent allégées](milestones/012-agent-instructions.md) — non publié
 - ✅ [011 — Serveur API](milestones/011-api-server.md) — non publié
 - ✅ [010 — Modèle de données](milestones/010-data-model.md) — non publié
@@ -36,33 +37,35 @@ source (piste « Analytics réel »). Chaque jalon laisse `main` déployable.
 
 Le socle du backend se découpe en quatre jalons courts, pour que chaque pull request reste
 relisible (seuils dans `CLAUDE.md`) : les deux premiers, Modèle de données (jalon 010) et Serveur
-API (jalon 011), sont terminés. Jusqu'au jalon « Déploiement du socle », Render continue de lancer
-Next.js seul : `apps/api` est testé par le CI, démarrage du serveur compris, sans être déployé.
+API (jalon 011), puis Base de données (jalon 013), sont terminés ; reste le Déploiement du socle.
+Jusqu'au jalon « Déploiement du socle », Render continue de lancer Next.js seul : `apps/api` est
+testé par le CI, démarrage du serveur compris, sans être déployé.
 
-- ⬜ **Base de données** : prérequis Serveur API (jalon 011).
-  - PostgreSQL sous Docker en local ; migrations versionnées des tables du modèle de données
-    (`docs/domain-model.md`) ; version des UUID à trancher, v7 pressentie (jalon 010, D23) ;
-    index sur (organisation, jour local) (jalon 010, D42) ; sécurité au niveau des lignes en
-    option (jalon 010, D28) ;
-  - migrations rétrocompatibles (*expand / contract*) : l'ancienne version tourne sur le
-    nouveau schéma, pour garder le rollback de Render possible ; convention à reporter dans
-    `.claude/rules/api.md` ;
-  - stratégie de tests : base jetable, tests d'isolation (P11), adapters de lecture testés contre
-    une vraie PostgreSQL (jalon 010, D42), CI complété par une PostgreSQL de service et, en
-    option, par une branche de base Neon par branche Git.
-- ⬜ **Déploiement du socle** : prérequis Base de données.
+- ⬜ **Déploiement du socle** : prérequis Base de données (jalon 013).
   - `render.yaml`, serveur unique lancé par Render, base Neon en région Frankfurt, migrations
-    appliquées au démarrage.
+    appliquées au démarrage (jalon 013, D5) ; base de production créée par l'utilisateur dans la
+    console de Neon, jamais par le code (jalon 013, D14) ; en option, une branche de base Neon
+    par branche Git ; `/health` ne touche pas la base (jalon 013, D9).
+  - pas de staging, mais une configuration prête à l'accueillir : services décrits dans
+    `render.yaml`, aucune valeur propre à la production dans le code (jalon 013, D15).
   - `start` et Render passent de Next.js seul au serveur unique (`start:server`, jalon 011, D8) ;
     commande de démarrage qui transmet `SIGTERM` au processus du serveur, sans la commande `tsx`
     (jalon 011, D12) ; health check sur `/health` (`healthCheckPath`), à confirmer dans
     l'interface de Render pour l'offre gratuite ; volume des lignes de journal des sondes de
     `/health` à mesurer avant de les filtrer (Journal du jalon 011).
+  - base de production (audit de sécurité du jalon 013) : `sslmode=verify-full` dans l'URL de
+    Neon, et refus éventuel par la configuration d'une URL de production sans lui ; deux rôles à
+    envisager, l'un propriétaire du schéma pour les migrations du démarrage, l'autre limité aux
+    lignes pour les requêtes, sinon un seul rôle accepté en connaissance de cause (jalon 013,
+    D14) ; niveau `error` de la ligne « Connexion à PostgreSQL perdue » à revoir si la mise en
+    veille de Neon en produit régulièrement.
 - ⬜ **Authentification et organisations** : prérequis Déploiement du socle.
   - connexion par e-mail et mot de passe (D4) : argon2id, cookie de session `HttpOnly` /
     `Secure` / `SameSite`, protection CSRF, CORS limité, en-têtes de sécurité ;
   - organisations, membres et rôles propriétaire / administrateur / lecteur (D1, D3) ;
-    isolation entre organisations testée (P11) ;
+    isolation entre organisations testée (P11) ; sécurité au niveau des lignes à réexaminer
+    (jalon 013, D11) ; premier repository : port de génération des UUID v7 (jalon 013, D10),
+    connexion et types de tables reçus par les repositories (jalon 013, D13) ;
   - inscription sur invitation (D18), sans e-mail (D21) : back-office minimal pour les codes
     d'invitation et les liens de réinitialisation ;
   - rate limit et anti-spam de la phase de test (D19) ;
@@ -85,6 +88,8 @@ Next.js seul : `apps/api` est testé par le CI, démarrage du serveur compris, s
     champs dérivés calculés à l'écriture et use case de recalcul (jalon 010, D38 et D39) ;
     sous-dossiers par aggregate dans `domain/` à trancher, avec la règle d'imports d'ESLint à
     revoir (jalon 010, D22) ;
+  - tables de Boutiques et de Ventes, créées avec leurs repositories (jalon 013, D1), et index
+    sur (organisation, jour local) (jalon 010, D42) ;
   - connecteur de démonstration : générateurs déplacés dans un paquet partagé, Faker en
     dépendance d'exécution ; il produit le modèle canonique, ce qui comble les écarts **S** de
     `docs/domain-model.md` ; `Dataset` et `AnalyticsDataset` quittent le contrat avec les
@@ -99,6 +104,9 @@ Next.js seul : `apps/api` est testé par le CI, démarrage du serveur compris, s
     TDD ; hooks réécrits pour charger les agrégats ; les listes brutes du contrat sont remplacées
     par des agrégats nommés par usage (jalon 010, D5) ; la période devient une plage de jours
     locaux (jalon 010, D40) ; comble les écarts **I** de `docs/domain-model.md` ;
+  - lecture des agrégats (revue de code du jalon 013) : `sum(bigint)` revient en `numeric`, lu
+    en chaîne par pg, à convertir par un cast `::int8` systématique ou un parseur ; tableaux de
+    `date` et d'`int8` (`array_agg`) non convertis par la connexion (jalon 013, D7) ;
   - à trancher : le panier moyen et le chiffre d'affaires par client, avant ou après
     remboursements (jalon 010, D10 et D11 ne le disent pas) ; le format du paramètre `?shop=`,
     UUID ou slug, avec la page de gestion des boutiques ;
@@ -121,6 +129,10 @@ Next.js seul : `apps/api` est testé par le CI, démarrage du serveur compris, s
     statuts personnalisés exposés par l'API REST ; à trancher : catégorie principale d'un
     produit, que WooCommerce ne désigne pas (jalon 010, D13).
 - ⬜ **Ouverture aux testeurs** : prérequis Connecteur WooCommerce.
+  - staging en place avant l'arrivée des vraies données (jalon 013, D15) : second service Render
+    qui déploie `develop`, base Neon à part, données de démonstration ou de boutiques de test
+    seulement ; il vérifie la livraison (déploiement, migrations sur une vraie base Neon,
+    rollback) avant `main` ;
   - journal d'audit (P18) ; Sentry côté API et navigateur, région UE (D24) ;
   - erreurs Sentry rattachées à leur release (version et source maps), vérifiées dans la
     procédure de release ;

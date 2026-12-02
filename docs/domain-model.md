@@ -177,7 +177,8 @@ d'entity (voir « Écriture et lecture »).
 ### Identifiants
 
 - **Identifiant interne** : un UUID par racine d'aggregate, généré par l'application à travers
-  un port (D23). Les entities internes (lignes, variantes) n'en ont pas.
+  un port (D23). Version 7, ordonnée dans le temps, pour des insertions groupées en fin d'index
+  (jalon 013, D10). Les entities internes (lignes, variantes) n'en ont pas.
 - **Référence externe** : l'identifiant de la donnée sur sa plateforme, en chaîne de caractères,
   unique dans une boutique pour chaque type d'aggregate (D24). La synchronisation fait un upsert
   idempotent sur (boutique, référence externe).
@@ -336,8 +337,21 @@ sans resynchroniser (D39).
 ### Tests
 
 - Écriture : use cases testés en TDD avec les adapters en mémoire (D21).
-- Lecture : adapters SQL testés contre une vraie PostgreSQL, base jetable (D42) ; pas de
-  version en mémoire, qui recopierait le SQL en TypeScript.
+- Lecture : adapters SQL testés contre une vraie PostgreSQL (D42), dans un schéma jetable de la
+  base des tests (jalon 013, D14) ; pas de version en mémoire, qui recopierait le SQL en
+  TypeScript.
+
+### Schéma de la base
+
+- Conventions (jalon 013, D12) : tables au pluriel et colonnes en `snake_case`, en anglais comme
+  le code ; clé primaire `id uuid`, fournie par l'application ; `organization_id` non nul et clé
+  étrangère sur chaque table d'une organisation (D28) ; instants en `timestamptz`, jours locaux
+  en `date`, montants en `bigint` d'unités mineures avec une colonne de devise `char(3)`,
+  références externes en `text`.
+- Migrations (jalon 013, D4 et D13) : dans `apps/api/src/migrations/`, hors de tout bounded
+  context, l'historique du schéma étant unique et ses clés étrangères traversant les contextes.
+  Une table naît avec le code qui l'écrit et la teste (jalon 013, D1) : seule `organizations`
+  existe aujourd'hui.
 
 ---
 

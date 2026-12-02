@@ -15,11 +15,12 @@ Toutes les commandes se lancent **depuis la racine** du dépôt. `dev`, `build` 
 npm install
 npm run dev        # http://localhost:3000 (redirige vers /dashboard)
 npm run build
+npm run db:up          # PostgreSQL locale (Docker), bases salespulse et salespulse_test ; db:down l'arrête
 npm run dev:server     # serveur unique (Express + Next.js en développement), journaux mis en forme
 npm run start:server   # serveur unique à partir du build (npm run build avant), journaux JSON
 npm run lint       # eslint . sur tout le dépôt (config next core-web-vitals + typescript, règle d'imports d'apps/api)
 npm run typecheck  # tsc --noEmit dans chaque paquet
-npm test           # Vitest, exécution unique, dans chaque paquet qui a des tests
+npm test           # Vitest, exécution unique, dans chaque paquet qui a des tests (base lancée)
 npm run test:coverage
 npm run test:watch -w @salespulse/web   # watch : un paquet à la fois (@salespulse/web ou @salespulse/api)
 npm test -w @salespulse/web -- src/lib/kpis/revenue.test.ts       # un seul fichier (chemin relatif à apps/web)
@@ -27,6 +28,7 @@ npm test -w @salespulse/api -- src/shared/domain/money.test.ts    # un seul fich
 ```
 
 - Node est fixé à `24.22.1` (`.node-version`, `engines: >=24.22.1 <25`), à la racine.
+- Base de données (jalon 013) : `npm test` à la racine demande la PostgreSQL locale (`npm run db:up`, Docker requis), les tests d'`apps/api` tournant contre elle ; `npm test -w @salespulse/web` s'en passe. Le serveur exige `DATABASE_URL` : `dev:server` la lit dans `.env` (copié depuis `.env.example`), `start:server` dans l'environnement. `npm run dev` lance l'interface seule, sans base.
 - La racine n'a pas de `test:watch` : `npm run test:watch --workspaces` lancerait les paquets l'un après l'autre, et le premier watch ne rendrait jamais la main.
 - TypeScript est en `strict: true` (options communes dans `tsconfig.base.json`).
 
