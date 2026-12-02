@@ -36,8 +36,18 @@ const types: pg.CustomTypesConfig = {
     },
 };
 
+// Délai d'obtention d'une connexion : ouverture d'une nouvelle, ou attente d'une libre quand le
+// pool est plein. Par défaut, pg attend sans fin une base qui ne répond pas. Assez long pour le
+// réveil d'une base Neon en veille, assez court pour qu'une panne se voie : au démarrage, une
+// ligne fatal et le code 1 (jalon 013, D5) ; en fonctionnement, une requête en erreur.
+const CONNECTION_TIMEOUT_MILLIS = 10_000;
+
 export function createDatabase<DB>(url: string, logger: Logger): Kysely<DB> {
-    const pool = new pg.Pool({ connectionString: url, types });
+    const pool = new pg.Pool({
+        connectionString: url,
+        types,
+        connectionTimeoutMillis: CONNECTION_TIMEOUT_MILLIS,
+    });
 
     // Connexion inactive coupée (redémarrage de la base, réseau, fin de connexion côté Neon) : le
     // pool la retire et en ouvrira une autre à la requête suivante. Sans écouteur, cet événement

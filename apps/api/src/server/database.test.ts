@@ -1,3 +1,5 @@
+import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
+
 import { sql, type Kysely } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -97,6 +99,66 @@ describe('createDatabase', () => {
         await other.destroy();
 
         await expect(selectValue(other, '1')).rejects.toThrow();
+    });
+
+    // Base qui accepte la connexion TCP puis ne répond jamais (pare-feu, hôte bloqué) : sans
+    // délai, pg attendrait sans fin, et le serveur resterait bloqué au démarrage sans le dire.
+    describe('délai de connexion', () => {
+        let silentServer: Server;
+        let sockets: Socket[];
+        let url: string;
+
+        beforeAll(async () => {
+            sockets = [];
+            silentServer = createServer((socket) => {
+                sockets.push(socket);
+            });
+            await new Promise<void>((resolve) => silentServer.listen(0, '127.0.0.1', resolve));
+            const { port } = silentServer.address() as AddressInfo;
+            url = `postgres://salespulse:salespulse@127.0.0.1:${port}/salespulse`;
+        });
+
+        afterAll(async () => {
+            for (const socket of sockets) {
+                socket.destroy();
+            }
+            await new Promise((resolve) => silentServer.close(resolve));
+        });
+
+        it('abandonne une connexion sans réponse au bout de 10 secondes', async () => {
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+            const other = createDatabase(url, silentLogger);
+            try {
+                const outcome = selectValue(other, '1').then(
+                    () => 'réponse',
+                    (error: unknown) => (error as Error).message,
+                );
+                let settled: string | undefined;
+                void outcome.then((value) => (settled = value));
+
+                // Attente de la connexion par de vrais tours de boucle : vi.waitFor avancerait
+                // l'horloge simulée, et fausserait le compte des 10 secondes.
+                while (sockets.length === 0) {
+                    await new Promise((resolve) => setImmediate(resolve));
+                }
+                await vi.advanceTimersByTimeAsync(9_999);
+                expect(settled).toBeUndefined();
+
+                await vi.advanceTimersByTimeAsync(1);
+                // setImmediate n'est pas simulé : un vrai tour de la boucle d'événements laisse
+                // l'erreur remonter du pool jusqu'à la requête.
+                await new Promise((resolve) => setImmediate(resolve));
+                expect(settled).toEqual(expect.stringMatching(/timeout/i));
+            } finally {
+                vi.useRealTimers();
+                // Fermer le pool attend la fin des connexions en cours : celle-ci ne finirait
+                // jamais sans délai, d'où la coupure côté serveur d'abord.
+                for (const socket of sockets) {
+                    socket.destroy();
+                }
+                await other.destroy();
+            }
+        });
     });
 
     // Sans écouteur, l'événement `error` que le pool émet pour une connexion inactive coupée

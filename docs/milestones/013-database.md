@@ -181,6 +181,16 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
     laissaient l'introspection et le contournement ; introspection restreinte au schéma courant
     par une sous-classe du dialecte, liée aux détails internes de Kysely et appliquée à toute la
     connexion.
+- **D19 (2026-12-02) — Délai de connexion de 10 secondes** : `createDatabase` fixe
+  `connectionTimeoutMillis` à 10 secondes, en constante ; il couvre l'ouverture d'une connexion
+  et l'attente d'une connexion libre quand le pool est plein.
+  - Raisons : par défaut, pg attend sans fin une base qui ne répond pas, et le serveur resterait
+    bloqué au démarrage sans le dire, au lieu de la ligne `fatal` et du code 1 de D5 ; 10 secondes
+    laissent le temps au réveil d'une base Neon en veille (quelques centaines de millisecondes,
+    parfois quelques secondes) et font voir une panne vite.
+  - Pas de variable d'environnement tant qu'aucun environnement ne demande une autre valeur ; pas
+    de délai sur le verrou des migrations (une seconde instance attend la première) ni sur la
+    durée des requêtes (`statement_timeout`, à voir avec les requêtes d'indicateurs).
 
 ## Phase A — Outillage local et dépendances ✅ (relecture légère)
 
@@ -222,8 +232,10 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
   `created_at timestamptz`), selon D12 ; appliquée sur un schéma vierge par les tests (D14).
 - [x] `apps/api/vitest.globalSetup.ts` : migrations appliquées au schéma de la suite (D14).
 
-## Phase D — Serveur et intégration continue ⬜ (relecture standard)
+## Phase D — Serveur et intégration continue 🔄 (relecture standard)
 
+- [x] `apps/api/src/server/database.ts` : délai de connexion de 10 secondes (D19) ; commit à
+  part, en relecture critique comme la connexion.
 - [ ] `apps/api/src/main.ts` : base créée depuis la configuration, migrations appliquées avant
   l'écoute, échec en `fatal` et code 1 (D5) ; pool fermé à l'arrêt propre, après le serveur.
 - [x] `.github/workflows/ci.yml` : service PostgreSQL 18 dont la base est déclarée par le
@@ -323,6 +335,9 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
   compris, documentation exclue), au-delà du seuil de 800 avant la table `organizations` et
   `main.ts`. Dépassement accepté par l'utilisateur plutôt qu'une seconde pull request ; à
   signaler dans la description de la pull request.
+- 2026-12-02 : l'erreur de pg à l'expiration du délai (« Connection terminated due to connection
+  timeout ») ne contient ni l'URL ni le mot de passe. `start:server` reste sans `.env` (D6) : la
+  vérification à la main lui passera `DATABASE_URL` dans la commande.
 - 2026-12-02 : le commit prévu pour la phase C se découpe en deux (exécution des migrations, puis
   table `organizations`), pour des lots plus courts en relecture critique.
 
@@ -338,6 +353,7 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 - `ci:` pour le service PostgreSQL du CI (phase D, avancé avant la phase C) ;
 - `feat:` pour l'exécution des migrations (phase C) ;
 - `feat:` pour la table `organizations`, appliquée au schéma des tests (phase C) ;
+- `feat:` pour le délai de connexion (phase D, relecture critique) ;
 - `feat:` pour les migrations au démarrage du serveur (phase D) ;
 - `docs:` pour la documentation durable (phase E) ;
 - `docs:` pour clore le jalon.
