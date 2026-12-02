@@ -147,6 +147,40 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
     porte que des données de démonstration, une erreur s'y répare par le rollback de Render, alors
     qu'avec de vraies données une migration ratée touche un commerçant.
   - Reportée dans l'index de la roadmap ; ce jalon ne concerne que le développement et le test.
+- **D16 (2026-12-02) — Migrations d'un démarrage dans une seule transaction** : les migrations en
+  attente s'appliquent toutes dans une même transaction ; si l'une échoue, les suivantes ne
+  s'appliquent pas et les précédentes du même démarrage sont annulées.
+  - Raison : le schéma reste à la version que connaît le code déjà déployé, qui continue de
+    tourner après un déploiement raté.
+  - Limite : une instruction que PostgreSQL refuse dans une transaction (`create index
+    concurrently`) demandera une migration à part, à concevoir le jour où une table volumineuse
+    en aura besoin.
+- **D17 (2026-12-02) — Base en avance sur le code tolérée, pour le rollback** : `migrateToLatest`
+  accepte les migrations déjà exécutées que le code ne connaît pas quand elles sont postérieures
+  à toutes les siennes : il n'applique rien et les rend, pour que `main.ts` les signale. Une
+  migration inconnue antérieure à l'une de celles du code reste refusée, de même qu'une migration
+  du code en attente sur une base en avance, ou antérieure à une migration déjà exécutée.
+  - Raison : l'ancienne version relancée par le rollback de Render, sur lequel repose D4, doit
+    démarrer sur le schéma de la nouvelle ; le Migrator de Kysely l'aurait refusé, dès qu'une
+    migration exécutée manque à la liste du code.
+  - Les autres écarts ne sont pas des rollbacks mais des divergences (migration renommée ou
+    retirée, ajoutée sous un numéro déjà dépassé, version plus récente sur une autre branche) :
+    les refuser évite de démarrer sur un schéma qui ne correspond à aucune version du code.
+- **D18 (2026-12-02) — remplace en partie D3 et D4 : exécuteur de migrations maison** :
+  `migrateToLatest` remplace le Migrator de Kysely, qui reste le constructeur de requêtes et
+  fournit seulement le type `Migration`. Dans une transaction : verrou consultatif propre au
+  schéma (`pg_advisory_xact_lock`), libéré à sa fin ; table de suivi `schema_migrations`
+  (`name text` clé primaire, `applied_at timestamptz`) créée au besoin dans le schéma courant ;
+  contrôle de l'historique (D17) ; migrations en attente appliquées puis inscrites (D16).
+  - Raisons : le Migrator lit le catalogue de tous les schémas de la base pour savoir si sa table
+    existe, et cette lecture échoue (`3F000`) quand un autre schéma est supprimé au même moment,
+    ce que font les tests en parallèle, une exécution sur trois ; la tolérance du rollback (D17)
+    demandait déjà de contourner son contrôle de l'historique. L'exécuteur maison tient en une
+    soixantaine de lignes, toutes couvertes par les tests.
+  - Alternatives écartées : tests de l'API en série (`fileParallelism: false`), plus lents, qui
+    laissaient l'introspection et le contournement ; introspection restreinte au schéma courant
+    par une sous-classe du dialecte, liée aux détails internes de Kysely et appliquée à toute la
+    connexion.
 
 ## Phase A — Outillage local et dépendances ✅ (relecture légère)
 
@@ -177,10 +211,12 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 
 ## Phase C — Migrations ⬜ (relecture critique)
 
-- [ ] `apps/api/src/server/migrations.ts` : `migrateToLatest(db, migrations)` applique dans
+- [x] `apps/api/src/server/migrations.ts` : `migrateToLatest(db, migrations)` applique dans
   l'ordre les migrations en attente, ne refait rien au second appel, s'arrête à la première qui
   échoue en levant une erreur qui la nomme (sans appliquer les suivantes), et n'applique qu'une
-  fois quand deux appels sont concurrents (D4).
+  fois quand deux appels sont concurrents (D4) ; annule les précédentes du même appel (D16) ;
+  tolère une base en avance sur le code et rend ses migrations inconnues (D17) ; exécuteur
+  maison, sans le Migrator de Kysely (D18).
 - [ ] `apps/api/src/migrations/0001-organizations.ts` et `migrations/index.ts` : table
   `organizations` (`id uuid` clé primaire, `name text` non vide, `timezone text`,
   `created_at timestamptz`), selon D12 ; appliquée sur un schéma vierge par les tests (D14).
@@ -264,6 +300,31 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
   serveur démarre dans `public`. La simulation en local (`TEST_DATABASE_URL` vers `salespulse`)
   a révélé un test qui attendait le nom `salespulse_test` en dur : il lit maintenant le nom dans
   l'URL.
+- 2026-12-02 : `node_modules` datait d'avant la phase A, sans `kysely` ni `pg` : réinstallé par
+  `npm ci`, lock inchangé. Depuis Kysely 0.29, le Migrator et le type `Migration` s'importent de
+  `kysely/migration`.
+- 2026-12-02 : lu dans le code du Migrator de Kysely avant de l'utiliser : sans
+  `migrationTableSchema`, il cherche sa table de suivi dans tous les schémas de la base et la
+  croit présente dès qu'un autre schéma de test en a une ; il refuse une base qui a exécuté une
+  migration absente de la liste du code, ce qui aurait cassé le rollback prévu par D4 (tolérance
+  ajoutée, D17, choisie avec l'utilisateur plutôt que reportée au « Déploiement du socle ») ; il
+  applique toutes les migrations d'un appel dans une seule transaction (D16).
+- 2026-12-02 : même avec `migrationTableSchema`, la suite de l'API échouait une fois sur trois
+  (`3F000` dans `get_namespace_oid`) : l'introspection du Migrator lit les tables de tous les
+  schémas et appelle `has_schema_privilege` et `pg_get_serial_sequence` sur leur nom, qui
+  échouent quand un autre fichier de tests supprime son schéma pendant la requête. Exécuteur
+  maison (D18), choisi avec l'utilisateur ; les tests du Migrator, passés d'abord contre lui,
+  restent la spécification, complétés de deux cas d'historique divergent qu'il refusait aussi.
+  Suite de l'API stable ensuite (cinq exécutions de suite au vert).
+- 2026-12-02 : un `npx prettier --write` lancé sans configuration a reformaté les fichiers à deux
+  espaces ; le dépôt n'a pas de configuration Prettier. Reformatés avec `--tab-width 4
+  --single-quote --print-width 100`, les options qui reproduisent le style existant.
+- 2026-12-02 : avec l'exécuteur maison et ses tests, la branche atteint environ 870 lignes (tests
+  compris, documentation exclue), au-delà du seuil de 800 avant la table `organizations` et
+  `main.ts`. Dépassement accepté par l'utilisateur plutôt qu'une seconde pull request ; à
+  signaler dans la description de la pull request.
+- 2026-12-02 : le commit prévu pour la phase C se découpe en deux (exécution des migrations, puis
+  table `organizations`), pour des lots plus courts en relecture critique.
 
 ## Workflow Git
 
@@ -275,7 +336,8 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 - `feat:` pour la connexion à PostgreSQL et ses conversions de types (phase B) ;
 - `feat:` pour le schéma jetable des tests et le `globalSetup` (phase B) ;
 - `ci:` pour le service PostgreSQL du CI (phase D, avancé avant la phase C) ;
-- `feat:` pour l'exécution des migrations et la table `organizations` (phase C) ;
+- `feat:` pour l'exécution des migrations (phase C) ;
+- `feat:` pour la table `organizations`, appliquée au schéma des tests (phase C) ;
 - `feat:` pour les migrations au démarrage du serveur (phase D) ;
 - `docs:` pour la documentation durable (phase E) ;
 - `docs:` pour clore le jalon.
