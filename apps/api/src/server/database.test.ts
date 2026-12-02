@@ -161,39 +161,68 @@ describe('createDatabase', () => {
         });
     });
 
-    // Sans écouteur, l'événement `error` que le pool émet pour une connexion inactive coupée
-    // (redémarrage de la base, réseau, fin de connexion côté Neon) arrêterait le processus.
-    it('journalise la perte d’une connexion inactive, sans arrêter le processus, puis se reconnecte', async () => {
-        const { destination, lines } = captureLogs();
-        const other = createDatabase(testDatabaseUrl(), createLogger('info', destination));
-        const killer = createDatabase(testDatabaseUrl(), silentLogger);
-        try {
-            // La connexion qui lit son propre pid retourne ensuite, inactive, dans le pool.
-            const pid = await selectValue(other, 'pg_backend_pid()');
-            await selectValue(killer, `pg_terminate_backend(${Number(pid)})`);
+    // Ligne attendue quand PostgreSQL coupe une connexion : le code et le message de PostgreSQL
+    // seulement. pg attache parfois le client à l'erreur (`error.client`), que la ligne ne doit
+    // pas recopier (hôte, utilisateur, base, configuration).
+    const lostConnectionLine = {
+        level: 50,
+        msg: 'Connexion à PostgreSQL perdue',
+        // admin_shutdown : connexion coupée par pg_terminate_backend
+        code: '57P01',
+        reason: 'terminating connection due to administrator command',
+    };
 
-            await vi.waitFor(() => {
-                expect(lines).toHaveLength(1);
-            });
-            // Le code et le message de PostgreSQL seulement : pg-pool attache le client à
-            // l'erreur (`error.client`), que la ligne ne doit pas recopier (hôte, utilisateur,
-            // base, configuration).
-            const line = Object.fromEntries(
-                Object.entries(lines[0] ?? {}).filter(
-                    ([key]) => !['time', 'pid', 'hostname'].includes(key),
-                ),
-            );
-            expect(line).toEqual({
-                level: 50,
-                msg: 'Connexion inactive à PostgreSQL perdue',
-                // admin_shutdown : connexion coupée par pg_terminate_backend
-                code: '57P01',
-                reason: 'terminating connection due to administrator command',
-            });
-            expect(await selectValue(other, '1')).toBe(1);
-        } finally {
-            await killer.destroy();
-            await other.destroy();
-        }
+    function stable(line: Record<string, unknown> | undefined): Record<string, unknown> {
+        return Object.fromEntries(
+            Object.entries(line ?? {}).filter(([key]) => !['time', 'pid', 'hostname'].includes(key)),
+        );
+    }
+
+    // Sans écouteur, l'événement `error` émis pour une connexion coupée (redémarrage de la base,
+    // réseau, mise en veille côté Neon) arrêterait le processus.
+    describe('connexion coupée par PostgreSQL', () => {
+        it('journalise la perte d’une connexion inactive, sans arrêter le processus, puis se reconnecte', async () => {
+            const { destination, lines } = captureLogs();
+            const other = createDatabase(testDatabaseUrl(), createLogger('info', destination));
+            const killer = createDatabase(testDatabaseUrl(), silentLogger);
+            try {
+                // La connexion qui lit son propre pid retourne ensuite, inactive, dans le pool.
+                const pid = await selectValue(other, 'pg_backend_pid()');
+                await selectValue(killer, `pg_terminate_backend(${Number(pid)})`);
+
+                await vi.waitFor(() => {
+                    expect(lines).toHaveLength(1);
+                });
+                expect(stable(lines[0])).toEqual(lostConnectionLine);
+                expect(await selectValue(other, '1')).toBe(1);
+            } finally {
+                await killer.destroy();
+                await other.destroy();
+            }
+        });
+
+        // Connexion prêtée, dans une transaction entre deux requêtes (migrations, repositories) :
+        // pg-pool retire son écouteur le temps du prêt, et Kysely n'en pose aucun.
+        it('journalise la perte d’une connexion prêtée, rejette sa transaction sans arrêter le processus, puis se reconnecte', async () => {
+            const { destination, lines } = captureLogs();
+            const other = createDatabase(testDatabaseUrl(), createLogger('info', destination));
+            const killer = createDatabase(testDatabaseUrl(), silentLogger);
+            try {
+                const transaction = other.transaction().execute(async (trx) => {
+                    const pid = await selectValue(trx, 'pg_backend_pid()');
+                    await selectValue(killer, `pg_terminate_backend(${Number(pid)})`);
+                    await vi.waitFor(() => {
+                        expect(lines).toHaveLength(1);
+                    });
+                });
+
+                await expect(transaction).rejects.toThrow();
+                expect(lines.map(stable)).toEqual([lostConnectionLine]);
+                expect(await selectValue(other, '1')).toBe(1);
+            } finally {
+                await killer.destroy();
+                await other.destroy();
+            }
+        });
     });
 });

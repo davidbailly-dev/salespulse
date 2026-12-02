@@ -264,6 +264,19 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
 - [x] README : relu contre la branche ; badges PostgreSQL et Kysely, comme Express, en place sans
   être déployé. Usage inchangé : `npm run dev` lance l'interface sans base.
 
+## Phase F — Correctifs de la revue de code 🔄 (relecture critique)
+
+Points relevés par `/code-review` sur la branche, triés avec l'utilisateur.
+
+- [x] `apps/api/src/server/database.ts` : une connexion coupée pendant son prêt (transaction en
+  cours entre deux requêtes) n'arrête plus le processus : écouteur `error` posé sur chaque client
+  à sa création, une seule ligne de journal par connexion perdue, transaction rejetée.
+- [ ] `apps/api/vitest.globalSetup.ts` : schéma de la suite supprimé quand ses migrations
+  échouent.
+- [ ] `apps/api/src/testing/database.ts` : délai de connexion de 10 secondes (comme D19) ;
+  `search_path` ajouté au paramètre `options` de l'URL au lieu de le remplacer ; URL invalide
+  refusée sans être recopiée dans le message.
+
 ## Journal
 
 - 2026-11-30 : plan validé.
@@ -359,6 +372,14 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
   PostgreSQL>`. `dev:server` : `base à jour`, `/health` répond, `SIGTERM` l'arrête proprement.
 - 2026-12-02 : le commit prévu pour la phase C se découpe en deux (exécution des migrations, puis
   table `organizations`), pour des lots plus courts en relecture critique.
+- 2026-12-02 : `/code-review` relève que le processus s'arrête quand PostgreSQL coupe une
+  connexion prêtée : pg-pool retire son écouteur `error` le temps du prêt, Kysely n'en pose aucun.
+  Vérifié par l'expérience : une requête active est rejetée proprement, mais une transaction
+  coupée entre deux requêtes arrête le processus (`Unhandled 'error' event`), migrations du
+  démarrage comprises. Une connexion prêtée émet alors deux erreurs (celle de PostgreSQL, puis la
+  fin du socket). Reportés avec l'utilisateur : les tableaux de `date` et d'`int8`, non convertis
+  (aucune requête n'en lit), et `sum(bigint)`, lu en chaîne car PostgreSQL le rend en `numeric`,
+  au jalon « Indicateurs côté serveur ».
 
 ## Workflow Git
 

@@ -49,18 +49,32 @@ export function createDatabase<DB>(url: string, logger: Logger): Kysely<DB> {
         connectionTimeoutMillis: CONNECTION_TIMEOUT_MILLIS,
     });
 
-    // Connexion inactive coupée (redémarrage de la base, réseau, fin de connexion côté Neon) : le
-    // pool la retire et en ouvrira une autre à la requête suivante. Sans écouteur, cet événement
-    // `error` arrêterait le processus. Seuls le code et le message de PostgreSQL sont journalisés,
-    // jamais l'erreur entière : pg-pool y attache le client (`error.client`), dont le sérialiseur
-    // de pino recopierait l'hôte, l'utilisateur, la base et toute la configuration. pg garde le
-    // mot de passe non énumérable, mais une ligne de journal n'a pas à dépendre de ce détail.
-    pool.on('error', (error: Error & { code?: string }) => {
-        logger.error(
-            { code: error.code, reason: error.message },
-            'Connexion inactive à PostgreSQL perdue',
-        );
+    // Connexion coupée (redémarrage de la base, réseau, mise en veille côté Neon) : pg émet
+    // `error` sur le client, et sans écouteur cet événement arrêterait le processus. pg-pool
+    // n'écoute le client que lorsqu'il est inactif, et retire son écouteur le temps du prêt
+    // (transaction en cours entre deux requêtes) ; Kysely n'en pose aucun. Chaque client reçoit
+    // donc le sien à sa création : la requête ou la transaction en cours est rejetée, le pool
+    // retire le client et en ouvrira un autre. Seuls le code et le message de PostgreSQL sont
+    // journalisés, jamais l'erreur entière : pg-pool y attache le client (`error.client`), dont le
+    // sérialiseur de pino recopierait l'hôte, l'utilisateur, la base et toute la configuration.
+    pool.on('connect', (client) => {
+        // Une connexion prêtée émet deux erreurs : celle de PostgreSQL, puis la fin du socket.
+        // Une seule ligne par connexion perdue ; l'écouteur reste branché pour la seconde.
+        let lost = false;
+        client.on('error', (error: Error & { code?: string }) => {
+            if (lost) {
+                return;
+            }
+            lost = true;
+            logger.error(
+                { code: error.code, reason: error.message },
+                'Connexion à PostgreSQL perdue',
+            );
+        });
     });
+    // Pour un client inactif, pg-pool relaie aussi l'erreur sur le pool : déjà journalisée par
+    // l'écouteur du client, elle n'a besoin ici que d'un écouteur pour ne pas arrêter le processus.
+    pool.on('error', () => {});
 
     return new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
 }
