@@ -249,18 +249,20 @@ Next.js seul jusqu'au jalon « Déploiement du socle ».
   aucune au second ; `DATABASE_URL` absente ou base arrêtée : `fatal` et code 1, sans URL dans
   le journal ; `SIGTERM` arrête le serveur et ferme le pool.
 
-## Phase E — Documentation ⬜ (relecture légère)
+## Phase E — Documentation ✅ (relecture légère)
 
-- [ ] `.claude/rules/api.md` : base et migrations (D4, D5, D12, D13), migrations *expand /
-  contract*, tests contre la base (D8, D14), test d'isolation par repository (D11).
-- [ ] `.claude/rules/ci.md` : service PostgreSQL du CI.
-- [ ] `CLAUDE.md` : commandes `db:up` et `db:down`, `.env` pour `dev:server`, Docker requis par
+- [x] `.claude/rules/api.md` : base et migrations (D4, D5, D12, D13, D16 à D19), migrations
+  *expand / contract* écrites avec le constructeur de Kysely, tests contre la base (D8, D14),
+  test d'isolation par repository (D11).
+- [x] `.claude/rules/ci.md` : service PostgreSQL du CI.
+- [x] `CLAUDE.md` : commandes `db:up` et `db:down`, `.env` pour `dev:server`, Docker requis par
   `npm test` à la racine.
-- [ ] `docs/stack.md` : PostgreSQL passe de « prévu » à « en place, pas encore déployé » ; entrée
+- [x] `docs/stack.md` : PostgreSQL passe de « prévu » à « en place, pas encore déployé » ; entrée
   Kysely (D3).
-- [ ] `docs/domain-model.md` : UUID v7 (D10), conventions du schéma (D12), emplacement des
+- [x] `docs/domain-model.md` : UUID v7 (D10), conventions du schéma (D12), emplacement des
   migrations (D13).
-- [ ] README : relu contre la branche ; badge PostgreSQL si `docs/stack.md` le demande.
+- [x] README : relu contre la branche ; badges PostgreSQL et Kysely, comme Express, en place sans
+  être déployé. Usage inchangé : `npm run dev` lance l'interface sans base.
 
 ## Journal
 
